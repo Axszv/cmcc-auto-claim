@@ -6,11 +6,14 @@ uiautomator dump 拿到 bounds 后 tap 中心即可。
 
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+
+SERIAL = os.environ.get("CMCC_ADB_SERIAL", "127.0.0.1:5555")
 
 
 @dataclass
@@ -27,8 +30,11 @@ class Node:
 
 
 def adb(*args: str, timeout: int = 30) -> str:
-    cmd = ["adb", *args]
+    # 固定串行号；CI 里 adb 可能同时看到 USB 和网络设备
+    cmd = ["adb", "-s", SERIAL, *args]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        raise RuntimeError(f"adb {' '.join(args)} failed: {proc.stderr.strip()[:200]}")
     return proc.stdout.strip()
 
 
@@ -73,7 +79,8 @@ class UI:
     def shot(self, name: str) -> Path:
         path = self.out / f"{name}.png"
         data = subprocess.run(
-            ["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60
+            ["adb", "-s", SERIAL, "exec-out", "screencap", "-p"],
+            capture_output=True, timeout=60,
         ).stdout
         path.write_bytes(data)
         return path
