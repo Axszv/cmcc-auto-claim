@@ -46,6 +46,11 @@ def main() -> int:
         ui.tap_rid(nodes, "btn_agree") or ui.tap_text(nodes, "同意")
         nodes = step(ui, "02_privacy", 5)
 
+    # 版本升级提示：跳过更新
+    if any("dialog_btn1" in n.rid for n in nodes):
+        ui.tap_rid(nodes, "dialog_btn1")
+        nodes = step(ui, "03_skip_update", 5)
+
     # 若停在登录页，走一次短信登录（验证码从邮箱取）
     if any("验证码" in n.text or "登录" in n.text for n in nodes):
         provider = ImapSmsProvider()
