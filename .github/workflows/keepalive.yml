@@ -1,0 +1,62 @@
+name: 登录态保活检查
+
+# 每周跑一次「只读扫描」：
+#   1. 提前发现哪个号的 Cookie 过期了，别等到月初才发现
+#   2. 让会话保持活跃，减少因长期不访问被服务端清理的概率
+# 失败会触发 GitHub 的 workflow 失败通知，相当于免费告警。
+
+on:
+  schedule:
+    - cron: "0 12 * * 0"   # 每周日 20:00（北京时间）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cmcc-keepalive
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: 只读检查
+        env:
+          CMCC_ACCOUNTS_JSON: ${{ secrets.CMCC_ACCOUNTS_JSON }}
+          CMCC_COOKIE_BJ: ${{ secrets.CMCC_COOKIE_BJ }}
+          CMCC_COOKIE_COC: ${{ secrets.CMCC_COOKIE_COC }}
+          CMCC_STORAGE_STATE_B64: ${{ secrets.CMCC_STORAGE_STATE_B64 }}
+          CMCC_NOTIFY_WEBHOOK: ${{ secrets.CMCC_NOTIFY_WEBHOOK }}
+          HEADED: ${{ vars.CMCC_HEADED }}
+        run: |
+          if [ "$HEADED" = "1" ]; then
+            xvfb-run -a python claim.py --all --dry-run
+          else
+            python claim.py --all --dry-run
+          fi
+
+      - name: 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keepalive-artifacts-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 7

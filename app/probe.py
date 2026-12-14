@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""CM App UI 探测：把首页、登录页、网龄活动页的结构 dump 成 artifact。
+
+CI 里第一次跑这个脚本，拿到真实 resource-id / 坐标后再写正式的领取脚本。
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ui import UI, fmt_nodes  # noqa: E402
+from sms import ImapSmsProvider  # noqa: E402
+
+PKG = "com.greenpoint.android.mc10086.activity"
+MAIN = f"{PKG}/com.mc10086.cmcc.base.StartPageActivity"
+
+
+def step(ui: UI, name: str, sleep: float = 2.0) -> list:
+    time.sleep(sleep)
+    nodes = ui.dump(name)
+    ui.shot(name)
+    print(f"\n===== {name} ({len(nodes)} nodes) =====")
+    print(fmt_nodes(nodes))
+    return nodes
+
+
+def main() -> int:
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("diagnostics")
+    ui = UI(out)
+    ui.wait_boot()
+
+    apk = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    if apk and apk.exists():
+        print("[info] installing", apk)
+        print(ui.install(apk))
+
+    ui.launch(MAIN)
+    nodes = step(ui, "01_launch", 8)
+
+    # 若停在登录页，走一次短信登录（验证码从邮箱取）
+    if any("验证码" in n.text or "登录" in n.text for n in nodes):
+        provider = ImapSmsProvider()
+        if provider.configured():
+            if ui.tap_text(nodes, "获取验证码"):
+                code = provider.wait_for_code("App 登录验证码", timeout=300)
+                if code:
+                    time.sleep(1)
+                    nodes = ui.dump("tmp")
+                    edit = next(
+                        (n for n in nodes if "EditText" in n.cls and n.bounds[2] > n.bounds[0]),
+                        None,
+                    )
+                    if edit:
+                        ui.tap(*edit.center)
+                        ui.type_text(code)
+                    ui.tap_text(ui.dump("tmp2"), "登录")
+                    step(ui, "02_logged_in", 6)
+                else:
+                    print("[warn] 没收到验证码")
+        else:
+            print("[warn] 未配置邮箱，跳过登录；本次只探测首页")
+
+    # 尝试从首页进入「网龄」入口；找不到就只留首页结构
+    nodes = ui.dump("tmp3")
+    if ui.tap_text(nodes, "网龄"):
+        step(ui, "03_wangling", 5)
+
+    print("\n[done] artifacts at", out.resolve())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

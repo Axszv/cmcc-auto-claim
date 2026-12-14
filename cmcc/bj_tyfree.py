@@ -1,0 +1,231 @@
+"""北京移动「体验官活动」领取流程（已实测跑通）。
+
+实测时间 2026-12-14，账号 136****1203，结果：办理成功，3GB 服务包即刻到账。
+
+链路：
+    tyFreeProPage ──302──> login.10086.cn/html/bj/touch.html
+      手机号 + 勾协议 + 图形算术验证码 + 获取随机密码（短信①）
+      填随机密码 → 登录 → 回跳 tyFreeProPage
+    点 .prize-item（体验官服务包）→ .twoPop .ik.ik4
+      ──> mtSMSValidationV1
+      #time 取码（短信②）→ #inp 填码 → .gbbtn 确认订购
+      ──> proResultPage「办理成功！」
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+ACTIVITY_URL = "https://service.bj.10086.cn/nwt/portal/tyFreeProPage"
+SMS_PAGE = "https://service.bj.10086.cn/nwt/portal/mtSMSValidationV1"
+RESULT_PAGE_MARK = "proResultPage"
+
+# 页面元素（2026-12 实测）
+SEL_PHONE = "#mloginName"
+SEL_AGREE = "#loginCheckBox2"
+SEL_CAPTCHA_INPUT = "#inputCode2"
+SEL_CAPTCHA_IMG = "#captchaImg2"
+SEL_GET_PWD = ".gain"
+SEL_SMS_PWD = "#smsNum"
+SEL_LOGIN_SUBMIT = "#smsSubmit"
+SEL_PRIZE_ITEM = ".prize-item"
+SEL_POPUP_OK = ".twoPop .ik.ik4"
+SEL_SEND_CODE = "#time"
+SEL_CODE_INPUT = "#inp"
+SEL_CONFIRM = ".gbbtn"
+
+
+@dataclass
+class FlowResult:
+    ok: bool = False
+    stage: str = ""
+    message: str = ""
+    screenshot: str = ""
+    steps: list[str] = field(default_factory=list)
+
+    def log(self, text: str) -> None:
+        self.steps.append(text)
+        print(f"  · {text}", flush=True)
+
+
+def _dump_captcha(page, out_dir: Path) -> Path:
+    """把图形验证码取出来存盘，交给人工/OCR 识别。"""
+    data_url = page.evaluate(
+        """async () => {
+            const img = document.querySelector('#captchaImg2');
+            if (!img) return null;
+            const res = await fetch(img.src + '&_r=' + Date.now(), {credentials: 'include'});
+            const buf = new Uint8Array(await res.arrayBuffer());
+            let bin = '';
+            for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+            return 'data:' + (res.headers.get('content-type') || 'image/png') + ';base64,' + btoa(bin);
+        }"""
+    )
+    path = out_dir / "captcha.png"
+    if data_url and data_url.startswith("data:"):
+        path.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
+    return path
+
+
+def _login(page, phone: str, result: FlowResult, out_dir: Path,
+           captcha_solver: Callable[[Path], str],
+           sms_provider: Callable[[str, int], str]) -> bool:
+    page.wait_for_selector(SEL_PHONE, timeout=30000)
+    page.fill(SEL_PHONE, phone)
+    result.log("填入手机号")
+
+    try:
+        page.click(SEL_AGREE, timeout=3000)
+        result.log("勾选协议")
+    except Exception:
+        pass
+
+    for attempt in range(1, 4):
+        img = _dump_captcha(page, out_dir)
+        answer = captcha_solver(img)
+        if not answer:
+            result.log(f"第 {attempt} 次：没拿到图形验证码答案")
+            continue
+        page.fill(SEL_CAPTCHA_INPUT, answer)
+        page.click(SEL_GET_PWD)
+        page.wait_for_timeout(2500)
+
+        text = page.inner_text("body")
+        if "图形验证码有误" in text or "验证码有误" in text:
+            result.log(f"第 {attempt} 次：图形验证码错误，重试")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector(SEL_PHONE, timeout=30000)
+            page.fill(SEL_PHONE, phone)
+            try:
+                page.click(SEL_AGREE, timeout=3000)
+            except Exception:
+                pass
+            continue
+
+        result.log("随机密码已发送（短信①）")
+        break
+    else:
+        result.stage = "captcha"
+        result.message = "图形验证码连续失败"
+        return False
+
+    pwd = sms_provider("登录随机密码（短信①）", 300)
+    if not pwd:
+        result.stage = "sms_login"
+        result.message = "没收到登录随机密码"
+        return False
+
+    page.fill(SEL_SMS_PWD, pwd)
+    page.click(SEL_LOGIN_SUBMIT)
+    try:
+        page.wait_for_url("**/tyFreeProPage**", timeout=40000)
+    except Exception:
+        result.stage = "login"
+        result.message = "登录后没有回跳活动页，随机密码可能已失效"
+        return False
+
+    result.log("登录成功，已回跳活动页")
+    return True
+
+
+def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) -> bool:
+    page.wait_for_selector(SEL_PRIZE_ITEM, timeout=30000)
+    page.wait_for_timeout(1500)
+
+    # 第一个卡片是「体验官服务包」（3GB 流量），无遮罩才可点
+    items = page.query_selector_all(SEL_PRIZE_ITEM)
+    if not items:
+        result.stage = "claim"
+        result.message = "没找到产品卡片"
+        return False
+
+    first = items[0]
+    name = (first.query_selector(".prize-item-name").inner_text() or "").strip()
+    if first.query_selector(".prize-item-mask"):
+        result.stage = "claim"
+        result.message = f"「{name}」已带遮罩，可能本月已领或已售罄"
+        return False
+
+    result.log(f"点击产品：{name}")
+    first.click()
+    page.wait_for_selector(SEL_POPUP_OK, timeout=15000)
+    page.click(SEL_POPUP_OK)
+
+    page.wait_for_url(f"**/{SMS_PAGE.rsplit('/', 1)[-1]}**", timeout=30000)
+    page.wait_for_selector(SEL_SEND_CODE, timeout=30000)
+    result.log("进入二次验证页")
+
+    for attempt in range(1, 3):
+        page.click(SEL_SEND_CODE)
+        page.wait_for_timeout(2000)
+        result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
+
+        code = sms_provider("办理验证码（短信②）", 240)
+        if not code:
+            continue
+
+        page.fill(SEL_CODE_INPUT, code)
+        page.click(SEL_CONFIRM)
+        page.wait_for_timeout(4000)
+
+        if RESULT_PAGE_MARK in page.url:
+            body = page.inner_text("body")
+            if "办理成功" in body:
+                result.log("办理成功")
+                return True
+            result.stage = "claim"
+            result.message = "结果页未显示办理成功"
+            return False
+
+        result.log("没跳到结果页，可能验证码超时，重试")
+        page.wait_for_timeout(1500)
+
+    result.stage = "sms_claim"
+    result.message = "二次验证未通过（验证码超时或错误）"
+    return False
+
+
+def run(page, phone: str, out_dir: Path,
+        captcha_solver: Callable[[Path], str],
+        sms_provider: Callable[[str, int], str],
+        keep_open: bool = False) -> FlowResult:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = FlowResult()
+
+    print("[1/3] 打开活动页", flush=True)
+    page.goto(ACTIVITY_URL, wait_until="domcontentloaded", timeout=90000)
+    page.wait_for_timeout(3000)
+
+    print("[2/3] 登录", flush=True)
+    if "tyFreeProPage" not in page.url or page.query_selector(SEL_PHONE):
+        if not _login(page, phone, result, out_dir, captcha_solver, sms_provider):
+            _shot(page, out_dir, "fail_login", result)
+            return result
+    else:
+        result.log("已有登录态，跳过登录")
+
+    print("[3/3] 领取", flush=True)
+    result.ok = _claim(page, result, sms_provider)
+    _shot(page, out_dir, "ok" if result.ok else f"fail_{result.stage or 'claim'}", result)
+    return result
+
+
+def _shot(page, out_dir: Path, name: str, result: FlowResult) -> None:
+    path = out_dir / f"bj_{name}.png"
+    try:
+        page.screenshot(path=str(path), full_page=False)
+        result.screenshot = str(path)
+    except Exception:
+        pass
+
+
+def save_state(context, path: Path) -> None:
+    try:
+        context.storage_state(path=str(path))
+    except Exception:
+        pass

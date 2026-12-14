@@ -1,0 +1,120 @@
+name: cmcc-app-probe
+
+# 在 GitHub 原生 ARM runner 上用 Redroid 跑 ARM-only 的中国移动 App。
+# 方法来自 Axszv/etalien-online-runner：ubuntu-24.04-arm + binder_linux + Redroid ARM64。
+# 全程免费，不依赖任何付费云手机。
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: Optional direct APK URL; empty uses fixtures/cmcc.apk from Git LFS
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cmcc-app-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native ARM host tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics artifacts
+          sudo apt-get update
+          sudo apt-get install -y adb
+          uname -a | tee diagnostics/host.txt
+          lscpu | tee -a diagnostics/host.txt
+
+      - name: Enable Android Binder devices
+        shell: bash
+        run: |
+          set -euxo pipefail
+          if ! sudo modprobe binder_linux; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe binder_linux
+          fi
+          modinfo binder_linux > diagnostics/binder.txt 2>&1 || true
+
+      - name: Prepare APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$APK_URL" ]]; then
+            curl -fsSL -m 600 -o artifacts/cmcc.apk "$APK_URL"
+          else
+            cp fixtures/cmcc.apk artifacts/cmcc.apk
+          fi
+          echo "apk_bytes=$(stat -c%s artifacts/cmcc.apk)" | tee diagnostics/apk.txt
+          unzip -l artifacts/cmcc.apk | grep -E '^.*lib/arm64-v8a' | head -3 >> diagnostics/apk.txt
+
+      - name: Start native ARM64 Redroid
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull redroid/redroid:12.0.0_64only-latest
+          docker run -d --name redroid --privileged \
+            -p 5555:5555 \
+            redroid/redroid:12.0.0_64only-latest \
+            androidboot.redroid_width=1080 \
+            androidboot.redroid_height=2280 \
+            androidboot.redroid_dpi=420 \
+            androidboot.redroid_gpu_mode=guest \
+            ro.product.model=25060RK16C \
+            ro.product.brand=REDMI \
+            ro.product.manufacturer=REDMI
+
+      - name: Wait for Android inside Redroid
+        shell: bash
+        run: bash scripts/redroid-boot.sh diagnostics
+
+      - name: Connect ADB and probe the app
+        env:
+          CMCC_MAIL_HOST: ${{ secrets.CMCC_MAIL_HOST }}
+          CMCC_MAIL_PORT: ${{ secrets.CMCC_MAIL_PORT }}
+          CMCC_MAIL_USER: ${{ secrets.CMCC_MAIL_USER }}
+          CMCC_MAIL_PASS: ${{ secrets.CMCC_MAIL_PASS }}
+          CMCC_SMS_SENDER: ${{ secrets.CMCC_SMS_SENDER }}
+          CMCC_SMS_TAG: ${{ secrets.CMCC_SMS_TAG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb connect 127.0.0.1:5555
+          adb wait-for-device
+          python app/probe.py diagnostics artifacts/cmcc.apk
+
+      - name: Collect evidence
+        if: always()
+        shell: bash
+        run: |
+          docker logs --timestamps redroid > diagnostics/redroid.log 2>&1 || true
+          timeout --kill-after=2s 15s docker exec redroid \
+            /system/bin/logcat -b all -d > diagnostics/logcat.txt 2>&1 || true
+
+      - name: Upload probe artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmcc-app-probe-${{ github.run_id }}
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""北京移动体验官活动领取 CLI（已实测跑通）。
+
+本地手动：
+    python claim_bj.py --phone 136xxxxxxxx --sms stdin --captcha stdin
+
+接短信转发服务（SmsForwarder / 自建 webhook）：
+    python claim_bj.py --phone 136xxxxxxxx --sms http --sms-url http://127.0.0.1:8080/latest
+
+短信接口约定：GET {url} 返回纯数字，或 {"code":"123456"} / {"sms":"123456"}。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+from cmcc import bj_tyfree  # noqa: E402
+
+
+def make_sms_provider(mode: str, url: str):
+    def stdin_provider(label: str, timeout: int) -> str:
+        print(f"\n>>> 请把「{label}」发给我（{timeout}s 内），直接输入回车：", flush=True)
+        try:
+            return input().strip()
+        except EOFError:
+            return ""
+
+    def http_provider(label: str, timeout: int) -> str:
+        print(f"\n>>> 等待「{label}」从 {url} 推送…", flush=True)
+        deadline = time.time() + timeout
+        seen = set()
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(url, timeout=8) as resp:
+                    raw = resp.read().decode("utf-8", "ignore").strip()
+                code = extract_code(raw)
+                if code and code not in seen:
+                    print(f"    收到：{code}", flush=True)
+                    return code
+            except Exception as exc:
+                print(f"    [warn] 拉取失败：{exc}", flush=True)
+            time.sleep(3)
+        return ""
+
+    def extract_code(raw: str) -> str:
+        if not raw:
+            return ""
+        if raw.isdigit() and len(raw) in (4, 6, 8):
+            return raw
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            m = re.search(r"\b(\d{6})\b", raw)
+            return m.group(1) if m else ""
+        if isinstance(data, dict):
+            for key in ("code", "sms", "text", "content", "msg"):
+                val = str(data.get(key) or "")
+                m = re.search(r"\b(\d{6})\b", val)
+                if m:
+                    return m.group(1)
+        m = re.search(r"\b(\d{6})\b", raw)
+        return m.group(1) if m else ""
+
+    return stdin_provider if mode == "stdin" else http_provider
+
+
+def make_captcha_solver(mode: str):
+    def stdin_solver(path: Path) -> str:
+        print(f"\n>>> 图形验证码已保存：{path}", flush=True)
+        print("    打开图片算一下算术题，把结果填进来：", flush=True)
+        try:
+            return input().strip()
+        except EOFError:
+            return ""
+
+    def ocr_solver(path: Path) -> str:
+        try:
+            from cmcc.captcha import solve_math_captcha  # 可选依赖
+        except Exception:
+            return stdin_solver(path)
+        return solve_math_captcha(path)
+
+    return ocr_solver if mode == "ocr" else stdin_solver
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--phone", default=os.environ.get("CMCC_BJ_PHONE", ""))
+    parser.add_argument("--sms", choices=["stdin", "http"], default="stdin")
+    parser.add_argument("--sms-url", default=os.environ.get("CMCC_SMS_URL", ""))
+    parser.add_argument("--captcha", choices=["stdin", "ocr"], default="stdin")
+    parser.add_argument("--engine", choices=["patchright", "playwright"], default="patchright")
+    parser.add_argument("--channel", default="msedge", help="patchright 用的浏览器通道")
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--state", default=str(ROOT / ".bj_state.json"), help="登录态缓存文件")
+    parser.add_argument("--out", default=str(ROOT / "artifacts"))
+    args = parser.parse_args()
+
+    if not args.phone:
+        print("[error] 需要 --phone 或环境变量 CMCC_BJ_PHONE")
+        return 1
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    state_path = Path(args.state)
+
+    sms_provider = make_sms_provider(args.sms, args.sms_url)
+    captcha_solver = make_captcha_solver(args.captcha)
+
+    if args.engine == "patchright":
+        from patchright.sync_api import sync_playwright
+    else:
+        from playwright.sync_api import sync_playwright
+
+    launch: dict = {
+        "headless": args.headless,
+        "viewport": {"width": 1280, "height": 900},
+        "locale": "zh-CN",
+        "timezone_id": "Asia/Shanghai",
+    }
+    if args.engine == "patchright":
+        launch["channel"] = args.channel
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(**launch)
+        ctx_kwargs: dict = {
+            "viewport": {"width": 1280, "height": 900},
+            "locale": "zh-CN",
+            "timezone_id": "Asia/Shanghai",
+        }
+        if state_path.exists():
+            ctx_kwargs["storage_state"] = str(state_path)
+            print(f"[info] 复用登录态 {state_path}", flush=True)
+
+        context = browser.new_context(**ctx_kwargs)
+        page = context.new_page()
+        page.set_default_timeout(20000)
+
+        try:
+            result = bj_tyfree.run(
+                page, args.phone, out_dir, captcha_solver, sms_provider
+            )
+        finally:
+            bj_tyfree.save_state(context, state_path)
+            browser.close()
+
+    print("\n" + "=" * 50)
+    print("结果：", "✅ 成功" if result.ok else f"❌ 失败（{result.stage}）")
+    if result.message:
+        print("说明：", result.message)
+    for step in result.steps:
+        print("  ·", step)
+    if result.screenshot:
+        print("截图：", result.screenshot)
+    return 0 if result.ok else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
