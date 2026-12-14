@@ -52,9 +52,14 @@ def main() -> int:
         ui.tap(341, 1517)
     nodes = step(ui, "03_after_update", 4)
 
+    # 语言切换弹窗：同样可能不在 dump 里，按坐标点「不再提醒」
+    if not any("网龄" in n.text for n in nodes):
+        ui.tap(300, 2026)
+        nodes = step(ui, "04_language", 4)
+
     # 首页顶部的「网龄」标签
     if ui.tap_text(nodes, "网龄"):
-        nodes = step(ui, "04_wangling_tab", 5)
+        nodes = step(ui, "05_wangling_tab", 6)
 
     # 若停在登录页，走一次短信登录（验证码从邮箱取）
     if any("验证码" in n.text or "登录" in n.text for n in nodes):
