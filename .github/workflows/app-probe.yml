@@ -100,9 +100,8 @@ jobs:
           timeout --kill-after=2s 60s docker exec redroid \
             /system/bin/sh /data/local/tmp/hide-root.sh \
             > diagnostics/hide-root.log 2>&1 || true
-          # docker exec 会等 reboot 进程退出，必须加超时
-          timeout --kill-after=2s 10s docker exec redroid \
-            /system/bin/reboot > /dev/null 2>&1 || true
+          # 容器内 reboot 会让 adbd 失联；整体重启容器更可靠
+          docker restart redroid > diagnostics/redroid-restart.txt 2>&1
           bash scripts/redroid-boot.sh diagnostics
 
       - name: Connect ADB and probe the app
