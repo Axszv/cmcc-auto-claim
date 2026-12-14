@@ -22,6 +22,34 @@ com.mc10086.cmcc.base.StartPageActivity
 
 第一次跑 `app-probe.yml`，从 artifact 里拿真实 resource-id 和坐标，再写领取脚本。
 
+### 已实测到达的节点（2026-12-14）
+
+Actions 探测已跑通：Redroid 启动 → 装包 → 隐私协议 → 版本弹窗 → 语言弹窗 → 首页 → 网龄标签 → **App 登录页**。
+
+关键发现：
+
+- **root 检测**：App 原本会因 `test-keys` 弹「Device is rooted」并 3 秒后退出。只要 docker 启动参数带 `ro.build.tags=release-keys` 就能过。
+  ⚠️ 不要加 `ro.build.type=user` / `ro.debuggable=0`，会让 Redroid 的 adbd 失联。
+  ⚠️ 不要改 build.prop 或动 su，容器内 reboot 会让 adb 永久 offline。
+- 首页未登录也能浏览，顶部就有「网龄」标签。
+- **App 登录页选择器**：
+
+| 用途 | resource-id |
+| --- | --- |
+| 手机号 | `user_phoneno_edt` |
+| 短信验证码 | `user_login_smspassword_edt` |
+| 获取验证码 | `login_checksms_btn` |
+| 协议勾选 | `iv_service_protocol_check` |
+| 登录 | `one_key_login_btn` |
+
+- 弹窗有时不在 uiautomator dump 里（版本更新、语言切换），用坐标兜底。
+
+### 收验证码（免费，无需服务器）
+
+见 `docs/sms-relay.md`：安卓机装 SmsForwarder → 10086 短信转发到邮箱 → Actions 用 IMAP 取码。
+
+需要在仓库配置 Secrets：`CMCC_PHONE`、`CMCC_MAIL_HOST`、`CMCC_MAIL_PORT`、`CMCC_MAIL_USER`、`CMCC_MAIL_PASS`、`CMCC_SMS_SENDER`、`CMCC_SMS_TAG`。
+
 ## ⚠️ 2026-12-14 真机实测结论（先看这个）
 
 用真实账号跑了一遍，原方案的几个核心假设都不成立：
