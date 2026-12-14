@@ -91,19 +91,6 @@ jobs:
         shell: bash
         run: bash scripts/redroid-boot.sh diagnostics
 
-      - name: Hide root / engineering-build signals
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker cp scripts/hide-root.sh redroid:/data/local/tmp/hide-root.sh
-          docker exec redroid /system/bin/chmod 755 /data/local/tmp/hide-root.sh
-          timeout --kill-after=2s 60s docker exec redroid \
-            /system/bin/sh /data/local/tmp/hide-root.sh \
-            > diagnostics/hide-root.log 2>&1 || true
-          # 容器内 reboot 会让 adbd 失联；整体重启容器更可靠
-          docker restart redroid > diagnostics/redroid-restart.txt 2>&1
-          bash scripts/redroid-boot.sh diagnostics
-
       - name: Connect ADB and probe the app
         env:
           CMCC_MAIL_HOST: ${{ secrets.CMCC_MAIL_HOST }}
