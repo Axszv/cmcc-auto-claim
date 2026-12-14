@@ -83,9 +83,7 @@ jobs:
             ro.product.brand=REDMI \
             ro.product.manufacturer=REDMI \
             ro.build.tags=release-keys \
-            ro.build.type=user \
-            ro.build.characteristics=default \
-            ro.debuggable=0
+            ro.build.characteristics=default
 
       - name: Wait for Android inside Redroid
         shell: bash
