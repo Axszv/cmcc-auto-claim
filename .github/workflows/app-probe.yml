@@ -81,11 +81,26 @@ jobs:
             androidboot.redroid_gpu_mode=guest \
             ro.product.model=25060RK16C \
             ro.product.brand=REDMI \
-            ro.product.manufacturer=REDMI
+            ro.product.manufacturer=REDMI \
+            ro.build.tags=release-keys \
+            ro.build.type=user \
+            ro.build.characteristics=default \
+            ro.debuggable=0
 
       - name: Wait for Android inside Redroid
         shell: bash
         run: bash scripts/redroid-boot.sh diagnostics
+
+      - name: Hide root / engineering-build signals
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker cp scripts/hide-root.sh redroid:/data/local/tmp/hide-root.sh
+          docker exec redroid /system/bin/chmod 755 /data/local/tmp/hide-root.sh
+          docker exec redroid /system/bin/sh /data/local/tmp/hide-root.sh \
+            > diagnostics/hide-root.log 2>&1 || true
+          docker exec redroid /system/bin/reboot > /dev/null 2>&1 || true
+          bash scripts/redroid-boot.sh diagnostics
 
       - name: Connect ADB and probe the app
         env:
