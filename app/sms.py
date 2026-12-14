@@ -44,7 +44,7 @@ def _decode(raw: bytes | str | None) -> str:
 class ImapSmsProvider:
     def __init__(self) -> None:
         self.host = os.environ.get("CMCC_MAIL_HOST", "imap.qq.com")
-        self.port = int(os.environ.get("CMCC_MAIL_PORT", "993"))
+        self.port = int(os.environ.get("CMCC_MAIL_PORT") or "993")
         self.user = os.environ.get("CMCC_MAIL_USER", "")
         self.password = os.environ.get("CMCC_MAIL_PASS", "")
         self.sender = os.environ.get("CMCC_SMS_SENDER", "10086")

@@ -91,6 +91,7 @@ jobs:
 
       - name: Connect ADB and probe the app
         env:
+          CMCC_PHONE: ${{ secrets.CMCC_PHONE }}
           CMCC_MAIL_HOST: ${{ secrets.CMCC_MAIL_HOST }}
           CMCC_MAIL_PORT: ${{ secrets.CMCC_MAIL_PORT }}
           CMCC_MAIL_USER: ${{ secrets.CMCC_MAIL_USER }}

@@ -61,28 +61,28 @@ def main() -> int:
     if ui.tap_text(nodes, "网龄"):
         nodes = step(ui, "05_wangling_tab", 6)
 
-    # 若停在登录页，走一次短信登录（验证码从邮箱取）
-    if any("验证码" in n.text or "登录" in n.text for n in nodes):
+    # 登录页：手机号 + 协议 + 短信验证码（码从邮箱取）
+    if any("user_phoneno_edt" in n.rid for n in nodes):
+        import os
+
+        phone = os.environ.get("CMCC_PHONE", "")
         provider = ImapSmsProvider()
-        if provider.configured():
-            if ui.tap_text(nodes, "获取验证码"):
-                code = provider.wait_for_code("App 登录验证码", timeout=300)
-                if code:
-                    time.sleep(1)
-                    nodes = ui.dump("tmp")
-                    edit = next(
-                        (n for n in nodes if "EditText" in n.cls and n.bounds[2] > n.bounds[0]),
-                        None,
-                    )
-                    if edit:
-                        ui.tap(*edit.center)
-                        ui.type_text(code)
-                    ui.tap_text(ui.dump("tmp2"), "登录")
-                    step(ui, "02_logged_in", 6)
-                else:
-                    print("[warn] 没收到验证码")
+        print(f"[info] login page, phone configured={bool(phone)}, mail configured={provider.configured()}")
+        if phone and provider.configured():
+            ui.tap_rid(nodes, "user_phoneno_edt")
+            ui.type_text(phone)
+            ui.tap_rid(nodes, "iv_service_protocol_check")
+            ui.tap_rid(nodes, "login_checksms_btn")
+            code = provider.wait_for_code("App 登录验证码", timeout=300)
+            if code:
+                ui.tap_rid(ui.dump("tmp_code"), "user_login_smspassword_edt")
+                ui.type_text(code)
+                ui.tap_rid(ui.dump("tmp_login"), "one_key_login_btn")
+                nodes = step(ui, "06_logged_in", 8)
+            else:
+                print("[warn] 没收到验证码")
         else:
-            print("[warn] 未配置邮箱，跳过登录；本次只探测首页")
+            print("[warn] 缺少 CMCC_PHONE 或邮箱 secrets，跳过登录")
 
     # 尝试从首页进入「网龄」入口；找不到就只留首页结构
     nodes = ui.dump("tmp3")
