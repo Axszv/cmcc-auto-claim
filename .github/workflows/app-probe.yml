@@ -116,8 +116,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          adb disconnect 127.0.0.1:5555 > /dev/null 2>&1 || true
           adb connect 127.0.0.1:5555
-          adb -s 127.0.0.1:5555 wait-for-device
+          # reboot 后可能停在 offline，无超时的 wait-for-device 会永远挂着
+          timeout --kill-after=5s 90s adb -s 127.0.0.1:5555 wait-for-device || {
+            adb devices
+            exit 1
+          }
           python app/probe.py diagnostics artifacts/cmcc.apk
 
       - name: Collect evidence
