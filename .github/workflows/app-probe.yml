@@ -65,7 +65,7 @@ jobs:
             cp fixtures/cmcc.apk artifacts/cmcc.apk
           fi
           echo "apk_bytes=$(stat -c%s artifacts/cmcc.apk)" | tee diagnostics/apk.txt
-          unzip -l artifacts/cmcc.apk | grep -E '^.*lib/arm64-v8a' | head -3 >> diagnostics/apk.txt
+          unzip -l artifacts/cmcc.apk | grep -E 'lib/arm64-v8a' >> diagnostics/apk.txt || true
 
       - name: Start native ARM64 Redroid
         shell: bash
