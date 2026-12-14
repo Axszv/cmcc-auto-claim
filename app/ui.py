@@ -53,8 +53,18 @@ class UI:
 
     def dump(self, name: str = "screen") -> list[Node]:
         remote = f"/sdcard/window_{name}.xml"
-        adb("shell", "uiautomator", "dump", remote, timeout=60)
-        raw = adb("shell", "cat", remote, timeout=60)
+        # uiautomator 偶尔会返回 stale 结果或不落盘，重试几次
+        raw = ""
+        for _ in range(4):
+            try:
+                adb("shell", "uiautomator", "dump", remote, timeout=60)
+                adb("shell", "rm", "-f", remote + ".tmp", timeout=20)
+                raw = adb("shell", "cat", remote, timeout=60)
+            except RuntimeError:
+                raw = ""
+            if "<hierarchy" in raw:
+                break
+            time.sleep(1.5)
         (self.out / f"{name}.xml").write_text(raw, encoding="utf-8", errors="ignore")
 
         nodes: list[Node] = []
