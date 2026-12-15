@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ui import UI, fmt_nodes  # noqa: E402
+from ui import UI, adb, fmt_nodes  # noqa: E402
 from sms import ImapSmsProvider  # noqa: E402
 
 PKG = "com.greenpoint.android.mc10086.activity"
@@ -33,26 +33,42 @@ def has_wangling(nodes: list) -> bool:
     return any("网龄" in n.text for n in nodes)
 
 
-def clear_dialogs(ui: UI, nodes: list) -> list:
-    """清隐私/升级/语言弹窗，直到首页或登录页出现。"""
+def is_home(nodes: list) -> bool:
+    return (
+        any("立即登录" in n.text for n in nodes)
+        or any("layout_unlogin" in n.rid for n in nodes)
+        or has_wangling(nodes)
+    )
+
+
+def go_home(ui: UI, nodes: list) -> list:
+    """如果误进 H5/广告页，按返回键回到首页。"""
     for i in range(8):
-        if is_login(nodes) or has_wangling(nodes):
+        if is_home(nodes) or is_login(nodes):
+            return nodes
+        if ui.tap_rid(nodes, "title_back_btn") or ui.tap_rid(nodes, "title_close_btn"):
+            pass
+        else:
+            adb("shell", "input", "keyevent", "4")
+        nodes = step(ui, f"tmp_back_{i}", 2)
+    return nodes
+
+
+def clear_dialogs(ui: UI, nodes: list) -> list:
+    """只按文字/ID 清弹窗；绝不盲点坐标，避免误开广告。"""
+    for i in range(6):
+        if is_login(nodes) or is_home(nodes):
             return nodes
         if ui.tap_text(nodes, "暂不更新") or ui.tap_rid(nodes, "dialog_btn1"):
             pass
         elif ui.tap_rid(nodes, "cb_privacy_service"):
             ui.tap_rid(nodes, "btn_agree") or ui.tap_text(nodes, "同意")
-        elif ui.tap_text(nodes, "不再提醒"):
+        elif ui.tap_text(nodes, "不再提醒") or ui.tap_text(nodes, "同意"):
             pass
-        elif ui.tap_text(nodes, "同意"):
-            pass
-        elif i < 3:
-            # 弹窗有时不在 dump 里；按实测坐标兜底
-            ui.tap(341, 1517)
-            time.sleep(1)
-            ui.tap(300, 2026)
+        else:
+            break
         nodes = step(ui, f"tmp_dialog_{i}", 2)
-    return nodes
+    return go_home(ui, nodes)
 
 
 def open_wangling(ui: UI, nodes: list, name: str) -> list:
