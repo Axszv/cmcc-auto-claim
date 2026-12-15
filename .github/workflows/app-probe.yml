@@ -89,6 +89,17 @@ jobs:
         shell: bash
         run: bash scripts/redroid-boot.sh diagnostics
 
+      - name: Verify SMS relay
+        env:
+          CMCC_SMS_URL: ${{ secrets.CMCC_SMS_URL }}
+          CMCC_SMS_TOKEN: ${{ secrets.CMCC_SMS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS "$CMCC_SMS_URL/health"
+          echo
+          echo "sms relay configured: $([ -n "$CMCC_SMS_TOKEN" ] && echo yes || echo no)"
+
       - name: Connect ADB and probe the app
         env:
           CMCC_PHONE: ${{ secrets.CMCC_PHONE }}
