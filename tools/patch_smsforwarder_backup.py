@@ -76,14 +76,23 @@ def main() -> int:
         "time": now_str(),
     }
 
+    # 精确规则：号码白名单 AND 内容含「验证码」。
+    # 语法来自 SmsForwarder 源码 RuleLine.kt：
+    #   <并且|或者> <是|不是> <手机号|短信内容> <相等|包含|正则匹配> <value>
+    # 第二行开头缩进表示子节点，父节点的 conjunction（并且）生效。
+    match_value = "\n".join(
+        [
+            r"并且 是 手机号 正则匹配 ^(10086|10658102|106589666300|10086910)$",
+            " 并且 是 短信内容 包含 验证码",
+        ]
+    )
+
     rule = {
         "id": rule_id,
         "type": "sms",
-        "filed": "msg_content",  # 匹配字段 = 短信内容
-        "check": "contain",  # 包含
-        # 中国移动验证码短信号段很多（10086 / 10658102 / 106589666300 /
-        # 10086910 ...），按号码匹配会漏。这三类短信正文都含「验证码」。
-        "value": "验证码",
+        "filed": "multi_match",  # 匹配字段 = 多重匹配
+        "check": "is",
+        "value": match_value,
         "sender_id": sender_id,
         "sms_template": "",
         "regex_replace": "",
