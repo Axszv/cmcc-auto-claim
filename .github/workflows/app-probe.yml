@@ -92,12 +92,8 @@ jobs:
       - name: Connect ADB and probe the app
         env:
           CMCC_PHONE: ${{ secrets.CMCC_PHONE }}
-          CMCC_MAIL_HOST: ${{ secrets.CMCC_MAIL_HOST }}
-          CMCC_MAIL_PORT: ${{ secrets.CMCC_MAIL_PORT }}
-          CMCC_MAIL_USER: ${{ secrets.CMCC_MAIL_USER }}
-          CMCC_MAIL_PASS: ${{ secrets.CMCC_MAIL_PASS }}
-          CMCC_SMS_SENDER: ${{ secrets.CMCC_SMS_SENDER }}
-          CMCC_SMS_TAG: ${{ secrets.CMCC_SMS_TAG }}
+          CMCC_SMS_URL: ${{ secrets.CMCC_SMS_URL }}
+          CMCC_SMS_TOKEN: ${{ secrets.CMCC_SMS_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail

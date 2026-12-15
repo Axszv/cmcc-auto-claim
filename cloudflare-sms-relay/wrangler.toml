@@ -1,0 +1,13 @@
+name = "cmcc-sms-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+
+# 国内直连走自定义域名，workers.dev 不作为主入口
+workers_dev = false
+routes = [
+  { pattern = "sms.axs.dpdns.org/*", zone_name = "axs.dpdns.org" }
+]
+
+[[kv_namespaces]]
+binding = "SMS"
+id = "68e5f1c27c3c4ee1baf8fdb663e3c21b"

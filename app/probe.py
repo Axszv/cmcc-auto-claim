@@ -72,8 +72,12 @@ def main() -> int:
             ui.tap_rid(nodes, "user_phoneno_edt")
             ui.type_text(phone)
             ui.tap_rid(nodes, "iv_service_protocol_check")
+            try:
+                baseline = int(provider._get("/latest", {"token": provider.token}).get("ts") or 0)
+            except Exception:
+                baseline = 0
             ui.tap_rid(nodes, "login_checksms_btn")
-            code = provider.wait_for_code("App 登录验证码", timeout=300)
+            code = provider.wait_for_code("App 登录验证码", timeout=300, after_ts=baseline)
             if code:
                 ui.tap_rid(ui.dump("tmp_code"), "user_login_smspassword_edt")
                 ui.type_text(code)

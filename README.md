@@ -44,11 +44,15 @@ Actions 探测已跑通：Redroid 启动 → 装包 → 隐私协议 → 版本�
 
 - 弹窗有时不在 uiautomator dump 里（版本更新、语言切换），用坐标兜底。
 
-### 收验证码（免费，无需服务器）
+### 收验证码（Cloudflare Worker，免费）
 
-见 `docs/sms-relay.md`：安卓机装 SmsForwarder → 10086 短信转发到邮箱 → Actions 用 IMAP 取码。
+见 `docs/sms-relay.md`：SmsForwarder → `https://sms.axs.dpdns.org/ingest` → KV → Actions 轮询 `/latest`。自定义域名国内直连。
 
-需要在仓库配置 Secrets：`CMCC_PHONE`、`CMCC_MAIL_HOST`、`CMCC_MAIL_PORT`、`CMCC_MAIL_USER`、`CMCC_MAIL_PASS`、`CMCC_SMS_SENDER`、`CMCC_SMS_TAG`。
+仓库 Secrets：`CMCC_PHONE`、`CMCC_SMS_URL`、`CMCC_SMS_TOKEN`（已配置）。
+
+### 旧版 x86 调研结论
+
+没有找到 x86/x86_64 版本：当前 12.5.9 只有 `lib/arm64-v8a`；豌豆荚 2023 年 v9.5.0 只有 `armeabi-v7a`；2022 年 v8.1.6 只有 `armeabi-v7a`；APKMirror 搜不到 x86 变体。所以必须走 ARM 容器（Redroid），不是 ABI 转译的路子。
 
 ## ⚠️ 2026-12-14 真机实测结论（先看这个）
 

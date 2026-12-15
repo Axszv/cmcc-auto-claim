@@ -1,52 +1,78 @@
-# Actions 收短信验证码（免费方案）
+# Actions 收短信验证码（Cloudflare Worker 方案，免费）
 
-Redroid 没有真实 SIM，收不到 10086 短信。用**安卓机 + SmsForwarder + 邮箱 IMAP** 把码送进 Actions，全程免费、无需服务器。
+Redroid 没有真实 SIM，收不到 10086 短信。链路：
 
-## 一次性配置
+```
+安卓机(SmsForwarder) --HTTPS POST--> Cloudflare Worker --KV--> GitHub Actions(轮询)
+```
 
-### 1. 邮箱（QQ 邮箱为例）
+自定义域名 `https://sms.axs.dpdns.org` 国内直连，`workers.dev` 不作为主入口。全程免费。
 
-1. QQ 邮箱 → 设置 → 账户 → 开启 **IMAP/SMTP 服务**
-2. 生成**授权码**（16 位，不是登录密码）
+## 已部署的资源
 
-### 2. 安卓机装 SmsForwarder
+| 资源 | 值 |
+| --- | --- |
+| Worker | `cmcc-sms-relay` |
+| KV namespace | `SMS` / `68e5f1c27c3c4ee1baf8fdb663e3c21b` |
+| 路由 | `sms.axs.dpdns.org/*` (zone `axs.dpdns.org`) |
+| Worker secret | `RELAY_TOKEN` |
+| 源码 | `cloudflare-sms-relay/` |
 
-开源项目 `pppscn/SmsForwarder`（GitHub/F-Droid 均可）。
+仓库 Secrets：`CMCC_PHONE`、`CMCC_SMS_URL=https://sms.axs.dpdns.org`、`CMCC_SMS_TOKEN=RELAY_TOKEN 的值`。
 
-- 发件人规则：`10086`（或 `10086|1008611`）
-- 转发方式：邮件
-- SMTP：`smtp.qq.com`，端口 `465`，SSL，账号=QQ 邮箱，密码=授权码
-- 建议邮件主题加标签，例如 `[CMCC] 短信转发`，便于 Actions 过滤
+## SmsForwarder 配置（一次性）
 
-测试发一条，确认邮箱能收到 10086 的短信正文。
+安卓机装 `pppscn/SmsForwarder`：
 
-### 3. GitHub Secrets
+1. 转发规则 → 发件人包含 `10086`
+2. 转发方式：**Webhook / HTTP POST**
+3. URL：`https://sms.axs.dpdns.org/ingest`
+4. 请求头：`Content-Type: application/json`
+5. Body（模板）：
 
-仓库 `Axszv/cmcc-auto-claim` → Settings → Secrets and variables → Actions：
+```json
+{
+  "token": "<CMCC_SMS_TOKEN 的值>",
+  "from": "#SMS_SENDER#",
+  "text": "#SMS_CONTENT#"
+}
+```
 
-| Secret | 值 |
-|---|---|
-| `CMCC_MAIL_HOST` | `imap.qq.com` |
-| `CMCC_MAIL_PORT` | `993` |
-| `CMCC_MAIL_USER` | QQ 邮箱地址 |
-| `CMCC_MAIL_PASS` | 16 位授权码 |
-| `CMCC_SMS_SENDER` | `10086` |
-| `CMCC_SMS_TAG` | `[CMCC]`（与第 2 步主题标签一致，没设就留空） |
+SmsForwarder 的变量名按你实际版本调整；也可以用 form-urlencoded，Worker 两种都解析。
 
-也可以用其它邮箱：`163` → `imap.163.com`，Gmail → `imap.gmail.com`。
+发一条测试短信后验证：
 
-## 脚本侧
+```bash
+curl "https://sms.axs.dpdns.org/latest?token=<TOKEN>"
+# {"code":"654321","text":"...","from":"10086","ts":...}
+```
 
-`app/sms.py` 里的 `ImapSmsProvider.wait_for_code(label, timeout)`：
+## Worker 接口
 
-- 记录调用前的最大 UID，**只接受之后到达的新邮件**，不会重复用旧验证码
-- 优先抓含「验证码 / 随机码 / 密码 / code」的那一行 6 位数字
-- 每 4 秒轮询一次，`noop()` 保活，断线自动重连
+- `GET /health` → 健康检查
+- `POST /ingest` → 上报短信（`token` 在 body 或 `X-Relay-Token` 头）
+- `GET /latest?token=...` → 取最新一条（404 表示还没有）
 
-工作流已把这些 secret 注入到 `Connect ADB and probe the app` 步骤；`app/probe.py` 检测到登录页就会点「获取验证码」→ 等邮件 → 填入 → 登录。
+`app/sms.py` 的 `ImapSmsProvider.wait_for_code()` 会：
 
-## 为什么不用付费云手机/短信平台
+1. 记录调用前的最新 `ts` 作为基线
+2. 每 3 秒轮询 `/latest`
+3. 只接受 `ts > 基线` 的 6 位数字，避免复用旧验证码
 
-- 云手机：收费，且 App 仍需短信登录，问题没解决
-- 短信平台：需要企业资质，且接收个人号码短信不合规
-- 邮箱转发：免费、稳定、可审计，且验证码只在自己的邮箱里
+## 重新部署
+
+```bash
+cd cloudflare-sms-relay
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=...
+wrangler deploy
+cat ../tools/relay-token.txt | wrangler secret put RELAY_TOKEN
+```
+
+## Cloudflare 环境配置
+
+已按官方 `https://developers.cloudflare.com/agent-setup/prompt.md` 配置：
+
+- MCP：`~/.workbuddy-ai/mcp.json` 新增 `cloudflare` → `https://mcp.cloudflare.com/mcp`（需在 WorkBuddy 里点信任后重启生效）
+- Skills：`~/.agents/skills/`（含 `cloudflare/*`、`workers-*` 等）
+- CLI：`cf` 与 `wrangler` 安装在 `I:/Codex/CM Data/.npm-global/`

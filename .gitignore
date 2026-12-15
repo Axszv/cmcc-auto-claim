@@ -21,3 +21,12 @@ tools/wheel_bg.js
 .bj_state.json
 .session.json
 *.zip
+tools/*token*.txt
+tools/cf-token*.json
+tools/cf-token-result*.json
+tools/permgroups.txt
+cloudflare-sms-relay/secrets.json
+tools/old*.apk
+tools/*.html
+tools/wdj*.html
+tools/apkm.html
