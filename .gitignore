@@ -31,3 +31,4 @@ tools/old*.apk
 tools/*.html
 tools/wdj*.html
 tools/apkm.html
+tools/SmsForwarder-src/
