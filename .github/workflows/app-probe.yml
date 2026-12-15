@@ -59,11 +59,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "$APK_URL" ]]; then
-            curl -fsSL -m 600 -o artifacts/cmcc.apk "$APK_URL"
-          else
-            cp fixtures/cmcc.apk artifacts/cmcc.apk
-          fi
+          # 每次从中国移动官网下载最新版，避免 App 内的强制升级弹窗
+          url="${APK_URL:-https://res.app.coc.10086.cn/downfile/apk/ChinaMobile10086.apk}"
+          echo "downloading $url" | tee diagnostics/apk.txt
+          curl -fsSL -m 900 -o artifacts/cmcc.apk "$url"
           echo "apk_bytes=$(stat -c%s artifacts/cmcc.apk)" | tee diagnostics/apk.txt
           unzip -l artifacts/cmcc.apk | grep -E 'lib/arm64-v8a' >> diagnostics/apk.txt || true
 
