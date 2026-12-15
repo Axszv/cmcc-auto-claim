@@ -114,9 +114,17 @@ def main() -> int:
     nodes = step(ui, "01_launch", 8)
     nodes = clear_dialogs(ui, nodes)
 
-    # 首页出现「网龄」标签后必须点进去，登录页才会弹出来
+    # 首页的「立即登录」按钮（顶部 tab 不一定有「网龄」）
+    if not is_login(nodes) and ui.tap_text(nodes, "立即登录"):
+        nodes = step(ui, "05_login_entry", 4)
+
+    # 若仍没进登录页，试试顶部的「网龄」标签
     if not is_login(nodes):
         nodes = open_wangling(ui, nodes, "05_wangling_tab")
+
+    # 新的 dump 里再找一次「立即登录」（前面的 nodes 可能是旧快照）
+    if not is_login(nodes) and ui.tap_text(nodes, "立即登录"):
+        nodes = step(ui, "05_login_entry", 4)
 
     if is_login(nodes):
         logged = do_login(ui, nodes)
