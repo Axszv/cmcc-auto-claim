@@ -92,6 +92,16 @@ class UI:
             ["adb", "-s", SERIAL, "exec-out", "screencap", "-p"],
             capture_output=True, timeout=60,
         ).stdout
+        # 登录风控弹窗带 FLAG_SECURE，adb screencap 会得到空文件；
+        # 直接在 container 里抓 framebuffer 通常可以绕过。
+        if len(data) < 1000:
+            try:
+                data = subprocess.run(
+                    ["docker", "exec", "redroid", "/system/bin/screencap", "-p"],
+                    capture_output=True, timeout=60,
+                ).stdout
+            except Exception:
+                pass
         path.write_bytes(data)
         return path
 
