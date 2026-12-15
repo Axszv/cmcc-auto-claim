@@ -19,7 +19,7 @@ from pathlib import Path
 TOKEN = "M77_wsH-Q9CpJPBDWmPIa4MdcHJ4nKfN"
 WEBHOOK_URL = "https://sms.axs.dpdns.org/ingest"
 SENDER_NAME = "CMCC验证码"
-RULE_TITLE = "10086验证码"
+RULE_TITLE = "移动验证码"
 
 
 def now_str() -> str:
@@ -79,9 +79,11 @@ def main() -> int:
     rule = {
         "id": rule_id,
         "type": "sms",
-        "filed": "phone_num",  # 匹配字段 = 手机号
+        "filed": "msg_content",  # 匹配字段 = 短信内容
         "check": "contain",  # 包含
-        "value": "10086",
+        # 中国移动验证码短信号段很多（10086 / 10658102 / 106589666300 /
+        # 10086910 ...），按号码匹配会漏。这三类短信正文都含「验证码」。
+        "value": "验证码",
         "sender_id": sender_id,
         "sms_template": "",
         "regex_replace": "",

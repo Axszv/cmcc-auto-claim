@@ -43,7 +43,10 @@ export default {
 
       const text = body.text || body.message || body.content || "";
       const code = body.code || extractCode(text);
-      if (!code) return json({ error: "no code found" }, 400);
+      // SmsForwarder 的「测试」短信不含验证码；返回 200 但不覆盖 KV
+      if (!code) {
+        return json({ ok: true, ignored: true, reason: "no verification code in text" });
+      }
 
       const record = {
         code,
