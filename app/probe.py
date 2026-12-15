@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""CM App UI 探测：把首页、登录页、网龄活动页的结构 dump 成 artifact。
-
-CI 里第一次跑这个脚本，拿到真实 resource-id / 坐标后再写正式的领取脚本。
-"""
+"""中国移动 App UI 探测：登录并 dump 网龄活动页的真实控件。"""
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -22,9 +20,84 @@ def step(ui: UI, name: str, sleep: float = 2.0) -> list:
     time.sleep(sleep)
     nodes = ui.dump(name)
     ui.shot(name)
-    print(f"\n===== {name} ({len(nodes)} nodes) =====")
-    print(fmt_nodes(nodes))
+    print(f"\n===== {name} ({len(nodes)} nodes) =====", flush=True)
+    print(fmt_nodes(nodes), flush=True)
     return nodes
+
+
+def is_login(nodes: list) -> bool:
+    return any("user_phoneno_edt" in n.rid for n in nodes)
+
+
+def has_wangling(nodes: list) -> bool:
+    return any("网龄" in n.text for n in nodes)
+
+
+def clear_dialogs(ui: UI, nodes: list) -> list:
+    """清隐私/升级/语言弹窗，直到首页或登录页出现。"""
+    for i in range(8):
+        if is_login(nodes) or has_wangling(nodes):
+            return nodes
+        if ui.tap_text(nodes, "暂不更新") or ui.tap_rid(nodes, "dialog_btn1"):
+            pass
+        elif ui.tap_rid(nodes, "cb_privacy_service"):
+            ui.tap_rid(nodes, "btn_agree") or ui.tap_text(nodes, "同意")
+        elif ui.tap_text(nodes, "不再提醒"):
+            pass
+        elif ui.tap_text(nodes, "同意"):
+            pass
+        elif i < 3:
+            # 弹窗有时不在 dump 里；按实测坐标兜底
+            ui.tap(341, 1517)
+            time.sleep(1)
+            ui.tap(300, 2026)
+        nodes = step(ui, f"tmp_dialog_{i}", 2)
+    return nodes
+
+
+def open_wangling(ui: UI, nodes: list, name: str) -> list:
+    if has_wangling(nodes) and ui.tap_text(nodes, "网龄"):
+        return step(ui, name, 6)
+    # 顶部「网龄」tab 的实测位置（1080x2280）
+    ui.tap(704, 205)
+    return step(ui, name, 6)
+
+
+def do_login(ui: UI, nodes: list) -> list | None:
+    phone = os.environ.get("CMCC_PHONE", "")
+    provider = ImapSmsProvider()
+    print(
+        f"[info] login page, phone={bool(phone)}, sms_relay={provider.configured()}",
+        flush=True,
+    )
+    if not phone or not provider.configured():
+        print("[warn] 缺少 CMCC_PHONE / CMCC_SMS_TOKEN，跳过登录", flush=True)
+        return None
+
+    ui.tap_rid(nodes, "user_phoneno_edt")
+    ui.type_text(phone)
+    ui.tap_rid(nodes, "iv_service_protocol_check")
+
+    try:
+        baseline = int(provider._get("/latest", {"token": provider.token}).get("ts") or 0)
+    except Exception:
+        baseline = 0
+    print(f"[info] baseline ts={baseline}", flush=True)
+
+    ui.tap_rid(nodes, "login_checksms_btn")
+    code = provider.wait_for_code("App 登录验证码", timeout=300, after_ts=baseline)
+    if not code:
+        print("[warn] 没收到验证码", flush=True)
+        return None
+
+    cur = ui.dump("tmp_code")
+    if not ui.tap_rid(cur, "user_login_smspassword_edt"):
+        ui.tap(400, 788)
+    ui.type_text(code)
+    cur = ui.dump("tmp_login")
+    if not ui.tap_rid(cur, "one_key_login_btn"):
+        ui.tap(540, 1128)
+    return step(ui, "06_logged_in", 10)
 
 
 def main() -> int:
@@ -34,66 +107,25 @@ def main() -> int:
 
     apk = Path(sys.argv[2]) if len(sys.argv) > 2 else None
     if apk and apk.exists():
-        print("[info] installing", apk)
-        print(ui.install(apk))
+        print("[info] installing", apk, flush=True)
+        print(ui.install(apk), flush=True)
 
     ui.launch(MAIN)
     nodes = step(ui, "01_launch", 8)
+    nodes = clear_dialogs(ui, nodes)
 
-    # 隐私协议：勾选后点“同意”
-    if any("cb_privacy_service" in n.rid for n in nodes):
-        ui.tap_rid(nodes, "cb_privacy_service")
-        ui.tap_rid(nodes, "btn_agree") or ui.tap_text(nodes, "同意")
-        nodes = step(ui, "02_privacy", 5)
+    if is_login(nodes):
+        logged = do_login(ui, nodes)
+        if logged:
+            nodes = logged
+            # 登录后可能回到首页，再进网龄标签
+            nodes = open_wangling(ui, nodes, "07_wangling_after_login")
 
-    # 版本升级提示：弹窗有时不在 dump 里，按坐标兜底（1080x2280）
-    upd = ui.dump("tmp_update")
-    if not (ui.tap_text(upd, "暂不更新") or ui.tap_rid(upd, "dialog_btn1")):
-        ui.tap(341, 1517)
-    nodes = step(ui, "03_after_update", 4)
+    nodes = ui.dump("tmp_final")
+    if not has_wangling(nodes):
+        open_wangling(ui, nodes, "08_final_wangling")
 
-    # 语言切换弹窗：同样可能不在 dump 里，按坐标点「不再提醒」
-    if not any("网龄" in n.text for n in nodes):
-        ui.tap(300, 2026)
-        nodes = step(ui, "04_language", 4)
-
-    # 首页顶部的「网龄」标签
-    if ui.tap_text(nodes, "网龄"):
-        nodes = step(ui, "05_wangling_tab", 6)
-
-    # 登录页：手机号 + 协议 + 短信验证码（码从邮箱取）
-    if any("user_phoneno_edt" in n.rid for n in nodes):
-        import os
-
-        phone = os.environ.get("CMCC_PHONE", "")
-        provider = ImapSmsProvider()
-        print(f"[info] login page, phone configured={bool(phone)}, mail configured={provider.configured()}")
-        if phone and provider.configured():
-            ui.tap_rid(nodes, "user_phoneno_edt")
-            ui.type_text(phone)
-            ui.tap_rid(nodes, "iv_service_protocol_check")
-            try:
-                baseline = int(provider._get("/latest", {"token": provider.token}).get("ts") or 0)
-            except Exception:
-                baseline = 0
-            ui.tap_rid(nodes, "login_checksms_btn")
-            code = provider.wait_for_code("App 登录验证码", timeout=300, after_ts=baseline)
-            if code:
-                ui.tap_rid(ui.dump("tmp_code"), "user_login_smspassword_edt")
-                ui.type_text(code)
-                ui.tap_rid(ui.dump("tmp_login"), "one_key_login_btn")
-                nodes = step(ui, "06_logged_in", 8)
-            else:
-                print("[warn] 没收到验证码")
-        else:
-            print("[warn] 缺少 CMCC_PHONE 或邮箱 secrets，跳过登录")
-
-    # 尝试从首页进入「网龄」入口；找不到就只留首页结构
-    nodes = ui.dump("tmp3")
-    if ui.tap_text(nodes, "网龄"):
-        step(ui, "03_wangling", 5)
-
-    print("\n[done] artifacts at", out.resolve())
+    print("\n[done] artifacts at", out.resolve(), flush=True)
     return 0
 
 
