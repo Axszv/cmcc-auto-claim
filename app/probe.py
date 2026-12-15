@@ -114,6 +114,10 @@ def main() -> int:
     nodes = step(ui, "01_launch", 8)
     nodes = clear_dialogs(ui, nodes)
 
+    # 首页出现「网龄」标签后必须点进去，登录页才会弹出来
+    if not is_login(nodes):
+        nodes = open_wangling(ui, nodes, "05_wangling_tab")
+
     if is_login(nodes):
         logged = do_login(ui, nodes)
         if logged:
