@@ -32,3 +32,4 @@ tools/*.html
 tools/wdj*.html
 tools/apkm.html
 tools/SmsForwarder-src/
+tools/test_backup*.json
