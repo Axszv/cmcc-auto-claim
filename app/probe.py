@@ -41,34 +41,36 @@ def is_home(nodes: list) -> bool:
     )
 
 
-def go_home(ui: UI, nodes: list) -> list:
-    """如果误进 H5/广告页，按返回键回到首页。"""
-    for i in range(8):
-        if is_home(nodes) or is_login(nodes):
-            return nodes
-        if ui.tap_rid(nodes, "title_back_btn") or ui.tap_rid(nodes, "title_close_btn"):
-            pass
-        else:
-            adb("shell", "input", "keyevent", "4")
-        nodes = step(ui, f"tmp_back_{i}", 2)
-    return nodes
+def has_dialog(nodes: list) -> bool:
+    rids = ("dialog_btn", "cb_privacy_service", "btn_agree", "iv_risk_dialog_close")
+    texts = ("暂不更新", "立即体验", "不再提醒", "同意", "尊敬的用户您好")
+    return any(any(r in n.rid for r in rids) or any(t in n.text for t in texts) for n in nodes)
 
 
 def clear_dialogs(ui: UI, nodes: list) -> list:
-    """只按文字/ID 清弹窗；绝不盲点坐标，避免误开广告。"""
-    for i in range(6):
-        if is_login(nodes) or is_home(nodes):
+    """循环清弹窗 / 退广告页，直到回到没有弹窗的首页或登录页。"""
+    for i in range(14):
+        if is_login(nodes):
             return nodes
-        if ui.tap_text(nodes, "暂不更新") or ui.tap_rid(nodes, "dialog_btn1"):
-            pass
-        elif ui.tap_rid(nodes, "cb_privacy_service"):
-            ui.tap_rid(nodes, "btn_agree") or ui.tap_text(nodes, "同意")
-        elif ui.tap_text(nodes, "不再提醒") or ui.tap_text(nodes, "同意"):
+        if has_dialog(nodes):
+            if ui.tap_rid(nodes, "dialog_btn1") or ui.tap_text(nodes, "暂不更新"):
+                pass
+            elif ui.tap_rid(nodes, "cb_privacy_service"):
+                ui.tap_rid(nodes, "btn_agree") or ui.tap_text(nodes, "同意")
+            elif ui.tap_text(nodes, "不再提醒") or ui.tap_text(nodes, "同意"):
+                pass
+            elif ui.tap_rid(nodes, "iv_risk_dialog_close"):
+                pass
+            else:
+                adb("shell", "input", "keyevent", "4")
+        elif is_home(nodes):
+            return nodes
+        elif ui.tap_rid(nodes, "title_back_btn") or ui.tap_rid(nodes, "title_close_btn"):
             pass
         else:
-            break
-        nodes = step(ui, f"tmp_dialog_{i}", 2)
-    return go_home(ui, nodes)
+            adb("shell", "input", "keyevent", "4")
+        nodes = step(ui, f"tmp_nav_{i}", 2)
+    return nodes
 
 
 def open_wangling(ui: UI, nodes: list, name: str) -> list:
