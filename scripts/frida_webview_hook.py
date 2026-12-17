@@ -58,7 +58,7 @@ def js(script, code):
 
 
 def dump_page_text(script, tag):
-    js(script, "document.title='BODY_%s:'+document.body.innerText.slice(0,500)" % tag)
+    js(script, "document.title='BODY_%s:'+location.href+'|'+document.readyState+'|'+(document.documentElement?document.documentElement.outerHTML.slice(0,600):'nohtml')" % tag)
     time.sleep(2)
     try:
         subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "uiautomator", "dump", "/sdcard/window.xml"], timeout=20, check=False)
