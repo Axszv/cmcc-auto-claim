@@ -34,7 +34,7 @@ def main():
     script.on("message", on_message)
     script.load()
     print("[runner] script loaded", flush=True)
-    time.sleep(30)
+    time.sleep(90)
     try:
         session.detach()
     except Exception:
