@@ -7,7 +7,10 @@ import time
 import frida
 
 PKG = "com.greenpoint.android.mc10086.activity"
-SCRIPT = pathlib.Path("scripts/hook_webview.js").read_text(encoding="utf-8")
+SCRIPT_PATH = pathlib.Path("scripts/hook_webview.bundle.js")
+if not SCRIPT_PATH.exists():
+    SCRIPT_PATH = pathlib.Path("scripts/hook_webview.js")
+SCRIPT = SCRIPT_PATH.read_text(encoding="utf-8")
 
 
 def on_message(message, data):

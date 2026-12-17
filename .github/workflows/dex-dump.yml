@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y adb xz-utils unzip
           python -m pip install -q --upgrade pip
-          python -m pip install -q "frida==16.7.19"
+          python -m pip install -q "frida==17.32.1"
           python - <<'PY' | tee diagnostics/frida-version.txt
           import frida
           print(frida.__version__)
@@ -128,6 +128,8 @@ jobs:
           echo "pid=$PID" | tee diagnostics/app_pid.txt
           test -n "$PID"
           sleep 25
+          npm install --silent frida-compile frida-java-bridge
+          npx frida-compile scripts/hook_webview.js -o scripts/hook_webview.bundle.js
           timeout --kill-after=5s 130s python scripts/frida_webview_hook.py "$PID" 2>&1 | tee diagnostics/frida-webview-hook.log
 
       - name: Collect diagnostics
