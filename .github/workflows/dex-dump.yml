@@ -90,9 +90,8 @@ jobs:
           adb connect 127.0.0.1:5555
           timeout --kill-after=5s 90s adb -s 127.0.0.1:5555 wait-for-device
           adb -s 127.0.0.1:5555 install -r artifacts/cmcc.apk
-          adb -s 127.0.0.1:5555 shell monkey \
-            -p com.greenpoint.android.mc10086.activity \
-            -c android.intent.category.LAUNCHER 1
+          adb -s 127.0.0.1:5555 shell am start -n \
+            com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity
           sleep 15
           adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity \
             | tee diagnostics/app_pid.txt
