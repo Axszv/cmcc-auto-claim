@@ -95,6 +95,9 @@ jobs:
           adb connect 127.0.0.1:5555
           timeout --kill-after=5s 90s adb -s 127.0.0.1:5555 wait-for-device
           adb -s 127.0.0.1:5555 install -r artifacts/cmcc.apk
+          for c in cn.richinfo.richpush.service.PushMessageService cn.richinfo.richpush.service.AppPushMessageService cn.richinfo.richpush.EnterService com.cmic.promopush.push.base.MqttService com.xiaomi.push.service.XMPushService; do
+            adb -s 127.0.0.1:5555 shell pm disable-user "com.greenpoint.android.mc10086.activity/$c" >/dev/null 2>&1 || true
+          done
           adb -s 127.0.0.1:5555 shell am start -n \
             com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity
           sleep 15
