@@ -115,8 +115,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          adb -s 127.0.0.1:5555 shell am force-stop com.greenpoint.android.mc10086.activity
-          frida-dexdump -U -f com.greenpoint.android.mc10086.activity -o dex_dump \
+          frida-dexdump -FU -o dex_dump -d --sleep 30 \
             2>&1 | tee diagnostics/frida-dexdump.log
           find dex_dump -type f -printf '%f %s\n' | tee diagnostics/dex-files.txt
           test "$(find dex_dump -name '*.dex' | wc -l)" -gt 0
