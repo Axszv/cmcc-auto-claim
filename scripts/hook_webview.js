@@ -78,4 +78,25 @@ Java.perform(function () {
     } catch (e) {
         console.log('[hook] CookieManager err ' + e);
     }
+
+    setTimeout(function () {
+        try {
+            Java.choose('com.mc10086.cmcc.base.StartPageActivity', {
+                onMatch: function (inst) {
+                    console.log('[hook] found StartPageActivity, calling startHomeActivity');
+                    try {
+                        inst.startHomeActivity();
+                        console.log('[hook] startHomeActivity called');
+                    } catch (e) {
+                        console.log('[hook] startHomeActivity err ' + e);
+                    }
+                },
+                onComplete: function () {
+                    console.log('[hook] choose complete');
+                }
+            });
+        } catch (e) {
+            console.log('[hook] choose err ' + e);
+        }
+    }, 2000);
 });
