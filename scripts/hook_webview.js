@@ -1,6 +1,8 @@
 const Java = require('frida-java-bridge').default;
+var WV_INSTANCE = null;
+var LAST_URL = '';
 
-const PHONE = '13691121203';
+const PHONE = '13681128743';
 const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
 
 function hookGetter(clsName) {
@@ -79,6 +81,19 @@ Java.perform(function () {
         console.log('[hook] CookieManager err ' + e);
     }
 
+    try {
+        var WV = Java.use('android.webkit.WebView');
+        WV.loadUrl.overload('java.lang.String').implementation = function (url) {
+            LAST_URL = url;
+            WV_INSTANCE = this;
+            console.log('[WebView.loadUrl] ' + url);
+            return this.loadUrl(url);
+        };
+        console.log('[hook] WebView hooked');
+    } catch (e) {
+        console.log('[hook] WebView err ' + e);
+    }
+
     setTimeout(function () {
         try {
             Java.choose('com.mc10086.cmcc.base.StartPageActivity', {
@@ -130,3 +145,41 @@ Java.perform(function () {
         }
     }, 8000);
 });
+
+rpc.exports = {
+    js: function (code) {
+        if (!WV_INSTANCE) return 'no-webview';
+        try {
+            WV_INSTANCE.evaluateJavascript(code, null);
+            return 'eval';
+        } catch (e) {
+            try {
+                WV_INSTANCE.loadUrl('javascript:' + code);
+                return 'load';
+            } catch (e2) {
+                return 'err ' + e + ' / ' + e2;
+            }
+        }
+    },
+    title: function () {
+        try {
+            return WV_INSTANCE ? WV_INSTANCE.getTitle() : 'no-webview';
+        } catch (e) {
+            return 'err ' + e;
+        }
+    },
+    url: function () {
+        try {
+            return WV_INSTANCE ? WV_INSTANCE.getUrl() : LAST_URL;
+        } catch (e) {
+            return 'err ' + e;
+        }
+    },
+    cookies: function (url) {
+        try {
+            return Java.use('android.webkit.CookieManager').getInstance().getCookie(url);
+        } catch (e) {
+            return 'err ' + e;
+        }
+    }
+};
