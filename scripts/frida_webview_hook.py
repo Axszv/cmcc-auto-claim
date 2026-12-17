@@ -89,6 +89,14 @@ def drive_login(script):
         time.sleep(2)
     time.sleep(8)
 
+    dump_page_text(script, "initial")
+    r = js_eval(script, "document.querySelector('img[src*=\"noLogin.png\"]')?'NOLOGIN':'OTHER'")
+    print("[login] state", r, flush=True)
+    if "NOLOGIN" in str(r):
+        print("[login] click noLogin", js(script, "(function(){var i=document.querySelector('img[src*=\"noLogin.png\"]');if(i)i.click();return 'clicked'})()"), flush=True)
+        time.sleep(6)
+        dump_page_text(script, "afterNoLogin")
+
     base = int(relay_latest().get("ts") or 0)
     print("[login] baseline", base, flush=True)
     fill = (
