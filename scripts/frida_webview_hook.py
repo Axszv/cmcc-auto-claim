@@ -93,6 +93,20 @@ def drive_login(script):
     r = js_eval(script, "document.querySelector('img[src*=\"noLogin.png\"]')?'NOLOGIN':'OTHER'")
     print("[login] state", r, flush=True)
     if "NOLOGIN" in str(r):
+        app_login_js = (
+            "(function(){function walk(vm,d){if(!vm||d>12)return null;"
+            "if(typeof vm.checkLoginApp==='function')return vm;"
+            "var cs=vm.$children||[];for(var i=0;i<cs.length;i++){var r=walk(cs[i],d+1);if(r)return r;}"
+            "return null;}var root=document.querySelector('#app');"
+            "var vm=walk(root&&root.__vue__,0);if(!vm)return 'no-vm';"
+            "vm.checkLoginApp();return 'called'})()"
+        )
+        print("[login] checkLoginApp", js_eval(script, app_login_js), flush=True)
+        time.sleep(10)
+        dump_page_text(script, "afterAppLogin")
+        r = js_eval(script, "document.querySelector('img[src*=\"noLogin.png\"]')?'NOLOGIN':'OTHER'")
+        print("[login] state2", r, flush=True)
+    if "NOLOGIN" in str(r):
         print("[login] click noLogin", js(script, "(function(){var i=document.querySelector('img[src*=\"noLogin.png\"]');if(i)i.click();return 'clicked'})()"), flush=True)
         time.sleep(6)
         dump_page_text(script, "afterNoLogin")
