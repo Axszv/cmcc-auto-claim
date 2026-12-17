@@ -71,7 +71,7 @@ def js_eval(script, code):
 
 
 def dump_page_text(script, tag):
-    r = js_eval(script, "location.href+'|'+document.readyState+'|'+(document.documentElement?document.documentElement.outerHTML.slice(0,800):'nohtml')")
+    r = js_eval(script, "document.body.innerHTML.slice(0,1500)+'||INPUTS:'+JSON.stringify(Array.from(document.querySelectorAll('input')).map(i=>({c:i.className,p:i.placeholder,v:i.value})))" )
     print("[page %s]" % tag, str(r)[:1000], flush=True)
 
 
