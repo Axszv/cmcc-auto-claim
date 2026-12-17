@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -56,6 +57,18 @@ def js(script, code):
         return "err"
 
 
+def dump_page_text(script, tag):
+    js(script, "document.title='BODY_%s:'+document.body.innerText.slice(0,500)" % tag)
+    time.sleep(2)
+    try:
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "uiautomator", "dump", "/sdcard/window.xml"], timeout=20, check=False)
+        xml = subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "cat", "/sdcard/window.xml"], text=True, errors="ignore", timeout=20)
+        texts = [m.group(1) for m in re.finditer(r'text="([^"]+)"', xml) if m.group(1)]
+        print("[page %s]" % tag, texts[:30], flush=True)
+    except Exception as e:
+        print("[page %s] err" % tag, e, flush=True)
+
+
 def drive_login(script):
     print("[login] wait for H5 url", flush=True)
     end = time.time() + 40
@@ -83,7 +96,17 @@ def drive_login(script):
     )
     print("[login] fill", js(script, fill), flush=True)
     time.sleep(3)
-    print("[login] send", js(script, "(function(){var b=document.querySelector('.sfx');if(b)b.click();return 'sent'})()"), flush=True)
+    dump_page_text(script, "filled")
+    send_js = (
+        "(function(){var b=document.querySelector('.sfx');if(!b)return 'no-send';"
+        "b.classList.remove('disabledBtn');b.disabled=false;"
+        "b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));"
+        "return 'clicked '+b.className})()"
+    )
+    print("[login] send", js(script, send_js), flush=True)
+    time.sleep(2)
+    print("[login] send2", js(script, send_js), flush=True)
+    dump_page_text(script, "sent")
 
     code = None
     end = time.time() + 120
