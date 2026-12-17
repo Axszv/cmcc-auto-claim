@@ -1,6 +1,8 @@
 const Java = require('frida-java-bridge').default;
 var WV_INSTANCE = null;
 var LAST_URL = '';
+var PENDING_JS = '';
+var UiRunnable = null;
 
 const PHONE = '13681128743';
 const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
@@ -81,6 +83,27 @@ Java.perform(function () {
         console.log('[hook] CookieManager err ' + e);
     }
 
+    try {
+        UiRunnable = Java.registerClass({
+            name: 'com.frida.WebJsRunnable',
+            implements: [Java.use('java.lang.Runnable')],
+            methods: {
+                run: function () {
+                    try {
+                        if (WV_INSTANCE && PENDING_JS) {
+                            WV_INSTANCE.evaluateJavascript(PENDING_JS, null);
+                        }
+                    } catch (e) {
+                        console.log('[ui-js] err ' + e);
+                    }
+                }
+            }
+        });
+        console.log('[hook] ui runnable registered');
+    } catch (e) {
+        console.log('[hook] ui runnable err ' + e);
+    }
+
     var chooseTimer = setInterval(function () {
         if (WV_INSTANCE) {
             clearInterval(chooseTimer);
@@ -159,16 +182,15 @@ Java.perform(function () {
 rpc.exports = {
     js: function (code) {
         if (!WV_INSTANCE) return 'no-webview';
+        PENDING_JS = code;
         try {
-            WV_INSTANCE.evaluateJavascript(code, null);
-            return 'eval';
+            var Handler = Java.use('android.os.Handler');
+            var Looper = Java.use('android.os.Looper');
+            var h = Handler.$new(Looper.getMainLooper());
+            h.post(UiRunnable.$new());
+            return 'posted';
         } catch (e) {
-            try {
-                WV_INSTANCE.loadUrl('javascript:' + code);
-                return 'load';
-            } catch (e2) {
-                return 'err ' + e + ' / ' + e2;
-            }
+            return 'err ' + e;
         }
     },
     title: function () {
