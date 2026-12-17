@@ -16,37 +16,26 @@ Java.perform(function () {
                 return r;
             };
         });
-        CM.removeAllCookies.overloads.forEach(function (ov) {
-            ov.implementation = function () {
-                console.log('[CookieManager.removeAllCookies]');
-                return ov.call(this, ...arguments);
-            };
-        });
+        console.log('[hook] CookieManager hooked');
     } catch (e) {
         console.log('[hook] CookieManager err ' + e);
     }
 
     try {
-        var WV = Java.use('android.webkit.WebView');
-        WV.loadUrl.overloads.forEach(function (ov) {
-            ov.implementation = function () {
-                console.log('[WebView.loadUrl] ' + Array.prototype.join.call(arguments, ' || '));
-                return ov.call(this, ...arguments);
-            };
+        var LDB = Java.use('com.cmccit.basemodule.bridge.LoginDataBridge');
+        ['getCookie', 'getPhoneNumber', 'isLoginState'].forEach(function (m) {
+            if (LDB[m] && LDB[m].overloads) {
+                LDB[m].overloads.forEach(function (ov) {
+                    ov.implementation = function () {
+                        var r = ov.call(this, ...arguments);
+                        console.log('[LoginDataBridge.' + m + '] => ' + r);
+                        return r;
+                    };
+                });
+            }
         });
+        console.log('[hook] LoginDataBridge hooked');
     } catch (e) {
-        console.log('[hook] WebView err ' + e);
-    }
-
-    try {
-        var WVC = Java.use('android.webkit.WebViewClient');
-        WVC.shouldOverrideUrlLoading.overloads.forEach(function (ov) {
-            ov.implementation = function () {
-                console.log('[WebViewClient.shouldOverrideUrlLoading] ' + Array.prototype.join.call(arguments, ' || '));
-                return ov.call(this, ...arguments);
-            };
-        });
-    } catch (e) {
-        console.log('[hook] WebViewClient err ' + e);
+        console.log('[hook] LoginDataBridge err ' + e);
     }
 });
