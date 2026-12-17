@@ -127,6 +127,20 @@ jobs:
           fi
           echo "pid=$PID" | tee diagnostics/app_pid.txt
           test -n "$PID"
+          adb -s 127.0.0.1:5555 shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+          adb -s 127.0.0.1:5555 exec-out cat /sdcard/window.xml > diagnostics/ui-start.xml 2>/dev/null || true
+          python - <<'PY'
+          import re, subprocess
+          s = open("diagnostics/ui-start.xml", encoding="utf-8", errors="ignore").read()
+          for m in re.finditer(r'text="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s):
+              t = m.group(1)
+              if any(k in t for k in ("同意", "接受", "知道了", "确定")):
+                  x = (int(m.group(2)) + int(m.group(4))) // 2
+                  y = (int(m.group(3)) + int(m.group(5))) // 2
+                  print("tap", t, x, y, flush=True)
+                  subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(x), str(y)], check=False)
+                  break
+          PY
           sleep 25
           npm install --silent frida-compile frida-java-bridge
           npx frida-compile scripts/hook_webview.js -o scripts/hook_webview.bundle.js
