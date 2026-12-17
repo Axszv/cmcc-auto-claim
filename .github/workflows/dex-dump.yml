@@ -120,6 +120,24 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          python - <<'PY'
+          import pathlib
+          import frida_dexdump
+          p = pathlib.Path(frida_dexdump.__file__).parent / "__main__.py"
+          s = p.read_text()
+          old = "        for dex in ranges:\n            try:\n                bs = self.agent.memory_dump(dex['addr'], dex['size'])"
+          new = (
+              "        for dex in ranges:\n"
+              "            if dex['size'] > 100 * 1024 * 1024:\n"
+              "                logger.info('[-] skip huge dex size={}'.format(hex(dex['size'])))\n"
+              "                continue\n"
+              "            try:\n"
+              "                bs = self.agent.memory_dump(dex['addr'], dex['size'])"
+          )
+          assert old in s
+          p.write_text(s.replace(old, new))
+          print("patched", p)
+          PY
           frida-dexdump -FU -o dex_dump -d --sleep 30 \
             2>&1 | tee diagnostics/frida-dexdump.log
           find dex_dump -type f -printf '%f %s\n' | tee diagnostics/dex-files.txt
