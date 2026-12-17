@@ -5,14 +5,14 @@ Java.perform(function () {
     try {
         var LDB = Java.use('com.cmccit.basemodule.bridge.LoginDataBridge');
         var inst = LDB.getInstance();
-        var phone = '13681128743';
-        var cookie = 'JSESSIONID=d33b3a68-80d3-4265-a04f-963ccf870f29; UID=mhrz843a9a6642a6b111ca7f5abe7cb9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=ShanDong; Secure';
+        var phone = '13691121203';
+        var cookie = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
         inst.setLoginState(true);
         inst.setPhoneNumber(phone);
         inst.setMainPhoneNumber(phone);
         inst.setUserName(phone);
         inst.setCookie(cookie);
-        inst.setLoginTime('2026-12-17 20:00:00');
+        inst.setLoginTime('2026-12-17 22:36:00');
         inst.setLoginType(1);
         inst.setRealLoginType(1);
         console.log('[inject] done state=' + inst.isLoginState() + ' phone=' + inst.getPhoneNumber() + ' cookie=' + inst.getCookie());
