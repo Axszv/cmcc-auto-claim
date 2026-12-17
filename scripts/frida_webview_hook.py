@@ -57,16 +57,22 @@ def js(script, code):
         return "err"
 
 
+def js_eval(script, code):
+    js(script, code)
+    for _ in range(20):
+        try:
+            r = script.exports_sync.result()
+        except Exception:
+            r = ""
+        if r:
+            return r
+        time.sleep(0.3)
+    return ""
+
+
 def dump_page_text(script, tag):
-    js(script, "document.title='BODY_%s:'+location.href+'|'+document.readyState+'|'+(document.documentElement?document.documentElement.outerHTML.slice(0,600):'nohtml')" % tag)
-    time.sleep(2)
-    try:
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "uiautomator", "dump", "/sdcard/window.xml"], timeout=20, check=False)
-        xml = subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "cat", "/sdcard/window.xml"], text=True, errors="ignore", timeout=20)
-        texts = [m.group(1) for m in re.finditer(r'text="([^"]+)"', xml) if m.group(1)]
-        print("[page %s]" % tag, texts[:30], flush=True)
-    except Exception as e:
-        print("[page %s] err" % tag, e, flush=True)
+    r = js_eval(script, "location.href+'|'+document.readyState+'|'+(document.documentElement?document.documentElement.outerHTML.slice(0,800):'nohtml')")
+    print("[page %s]" % tag, str(r)[:1000], flush=True)
 
 
 def drive_login(script):

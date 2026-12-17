@@ -2,7 +2,9 @@ const Java = require('frida-java-bridge').default;
 var WV_INSTANCE = null;
 var LAST_URL = '';
 var PENDING_JS = '';
+var JS_RESULT = '';
 var UiRunnable = null;
+var JsCallback = null;
 
 const PHONE = '13681128743';
 const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
@@ -91,7 +93,7 @@ Java.perform(function () {
                 run: function () {
                     try {
                         if (WV_INSTANCE && PENDING_JS) {
-                            WV_INSTANCE.evaluateJavascript(PENDING_JS, null);
+                            WV_INSTANCE.evaluateJavascript(PENDING_JS, JsCallback.$new());
                         }
                     } catch (e) {
                         console.log('[ui-js] err ' + e);
@@ -102,6 +104,21 @@ Java.perform(function () {
         console.log('[hook] ui runnable registered');
     } catch (e) {
         console.log('[hook] ui runnable err ' + e);
+    }
+
+    try {
+        JsCallback = Java.registerClass({
+            name: 'com.frida.JsResultCallback',
+            implements: [Java.use('android.webkit.ValueCallback')],
+            methods: {
+                onReceiveValue: function (value) {
+                    JS_RESULT = String(value);
+                }
+            }
+        });
+        console.log('[hook] js callback registered');
+    } catch (e) {
+        console.log('[hook] js callback err ' + e);
     }
 
     var chooseTimer = setInterval(function () {
@@ -183,6 +200,7 @@ rpc.exports = {
     js: function (code) {
         if (!WV_INSTANCE) return 'no-webview';
         PENDING_JS = code;
+        JS_RESULT = '';
         try {
             var Handler = Java.use('android.os.Handler');
             var Looper = Java.use('android.os.Looper');
@@ -192,6 +210,9 @@ rpc.exports = {
         } catch (e) {
             return 'err ' + e;
         }
+    },
+    result: function () {
+        return JS_RESULT;
     },
     title: function () {
         try {
