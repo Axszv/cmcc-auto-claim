@@ -113,4 +113,20 @@ Java.perform(function () {
             console.log('[hook] choose err ' + e);
         }
     }, 2000);
+
+    var dumpCount = 0;
+    var dumpTimer = setInterval(function () {
+        dumpCount += 1;
+        try {
+            var CM = Java.use('android.webkit.CookieManager');
+            var cm = CM.getInstance();
+            console.log('[cookie-dump ' + dumpCount + '] dev.coc=' + cm.getCookie('https://dev.coc.10086.cn'));
+            console.log('[cookie-dump ' + dumpCount + '] clientaccess=' + cm.getCookie('https://clientaccess.10086.cn'));
+        } catch (e) {
+            console.log('[cookie-dump] err ' + e);
+        }
+        if (dumpCount >= 8) {
+            clearInterval(dumpTimer);
+        }
+    }, 8000);
 });
