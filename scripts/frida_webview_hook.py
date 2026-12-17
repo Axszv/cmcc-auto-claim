@@ -24,19 +24,26 @@ def on_message(message, data):
 
 def main():
     device = frida.get_usb_device(timeout=20)
-    pid = int(sys.argv[1]) if len(sys.argv) > 1 else None
-    if pid is None:
+    spawn = len(sys.argv) > 1 and sys.argv[1] == "spawn"
+    pid = None if spawn else (int(sys.argv[1]) if len(sys.argv) > 1 else None)
+    if spawn:
+        pid = device.spawn([PKG])
+        print("[runner] spawned pid", pid, flush=True)
+    elif pid is None:
         try:
             pid = device.get_process(PKG).pid
         except Exception:
             pid = device.spawn([PKG])
-            device.resume(pid)
+            print("[runner] spawned pid", pid, flush=True)
     print("[runner] attach pid", pid, flush=True)
     session = device.attach(pid)
     script = session.create_script(SCRIPT)
     script.on("message", on_message)
     script.load()
     print("[runner] script loaded", flush=True)
+    if spawn:
+        device.resume(pid)
+        print("[runner] resumed", flush=True)
     time.sleep(90)
     try:
         session.detach()

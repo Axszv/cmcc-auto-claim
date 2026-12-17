@@ -1,7 +1,63 @@
 const Java = require('frida-java-bridge').default;
 
+const PHONE = '13691121203';
+const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
+
+function hookGetter(clsName) {
+    try {
+        var C = Java.use(clsName);
+        var bools = ['isLoginState'];
+        bools.forEach(function (m) {
+            if (C[m] && C[m].overloads) {
+                C[m].overloads.forEach(function (ov) {
+                    ov.implementation = function () {
+                        console.log('[' + clsName + '.' + m + '] => true');
+                        return true;
+                    };
+                });
+            }
+        });
+        var strs = {
+            getCookie: COOKIE,
+            getPhoneNumber: PHONE,
+            getMainPhoneNumber: PHONE,
+            getUserName: PHONE,
+            getLoginTime: '2026-12-17 22:50:00',
+            getUserLevel: '5',
+            getUserState: '1',
+            getUserBegin: '20140401103038',
+            getUuid: '00000000-0000-0000-0000-000000000000'
+        };
+        Object.keys(strs).forEach(function (m) {
+            if (C[m] && C[m].overloads) {
+                C[m].overloads.forEach(function (ov) {
+                    ov.implementation = function () {
+                        console.log('[' + clsName + '.' + m + '] => fake');
+                        return strs[m];
+                    };
+                });
+            }
+        });
+        var ints = { getLoginType: 1, getRealLoginType: 1, getLoginLevel: 1 };
+        Object.keys(ints).forEach(function (m) {
+            if (C[m] && C[m].overloads) {
+                C[m].overloads.forEach(function (ov) {
+                    ov.implementation = function () {
+                        return ints[m];
+                    };
+                });
+            }
+        });
+        console.log('[hook] getters patched ' + clsName);
+    } catch (e) {
+        console.log('[hook] getter err ' + clsName + ': ' + e);
+    }
+}
+
 Java.perform(function () {
-    console.log('[hook] loaded frida17');
+    console.log('[hook] loaded frida17 spawn');
+    hookGetter('com.cmccit.basemodule.bridge.LoginDataBridge');
+    hookGetter('com.cmccit.basemodule.LoginDataImp');
 
     try {
         var CM = Java.use('android.webkit.CookieManager');
@@ -21,23 +77,5 @@ Java.perform(function () {
         console.log('[hook] CookieManager hooked');
     } catch (e) {
         console.log('[hook] CookieManager err ' + e);
-    }
-
-    try {
-        var LDB = Java.use('com.cmccit.basemodule.bridge.LoginDataBridge');
-        ['getCookie', 'getPhoneNumber', 'isLoginState'].forEach(function (m) {
-            if (LDB[m] && LDB[m].overloads) {
-                LDB[m].overloads.forEach(function (ov) {
-                    ov.implementation = function () {
-                        var r = ov.call(this, ...arguments);
-                        console.log('[LoginDataBridge.' + m + '] => ' + r);
-                        return r;
-                    };
-                });
-            }
-        });
-        console.log('[hook] LoginDataBridge hooked');
-    } catch (e) {
-        console.log('[hook] LoginDataBridge err ' + e);
     }
 });
