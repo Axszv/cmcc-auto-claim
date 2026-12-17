@@ -115,7 +115,9 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          frida-dexdump -U -f com.greenpoint.android.mc10086.activity -o dex_dump \
+          APP_PID="$(head -1 diagnostics/app_pid.txt | tr -d '\r')"
+          echo "attaching to pid $APP_PID"
+          frida-dexdump -U -p "$APP_PID" -o dex_dump \
             2>&1 | tee diagnostics/frida-dexdump.log
           find dex_dump -type f -printf '%f %s\n' | tee diagnostics/dex-files.txt
           test "$(find dex_dump -name '*.dex' | wc -l)" -gt 0
