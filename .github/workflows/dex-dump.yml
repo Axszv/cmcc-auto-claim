@@ -100,6 +100,11 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          adb -s 127.0.0.1:5555 root || true
+          sleep 3
+          adb connect 127.0.0.1:5555 || true
+          timeout --kill-after=5s 90s adb -s 127.0.0.1:5555 wait-for-device
+          adb -s 127.0.0.1:5555 shell id | tee diagnostics/adb-id.txt
           FRIDA_VER="$(cat diagnostics/frida-version.txt | head -1 | tr -d '\r')"
           echo "frida version: $FRIDA_VER"
           curl -fsSL -m 600 -o frida-server.xz \
