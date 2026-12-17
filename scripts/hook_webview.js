@@ -81,18 +81,28 @@ Java.perform(function () {
         console.log('[hook] CookieManager err ' + e);
     }
 
-    try {
-        var WV = Java.use('android.webkit.WebView');
-        WV.loadUrl.overload('java.lang.String').implementation = function (url) {
-            LAST_URL = url;
-            WV_INSTANCE = this;
-            console.log('[WebView.loadUrl] ' + url);
-            return this.loadUrl(url);
-        };
-        console.log('[hook] WebView hooked');
-    } catch (e) {
-        console.log('[hook] WebView err ' + e);
-    }
+    var chooseTimer = setInterval(function () {
+        if (WV_INSTANCE) {
+            clearInterval(chooseTimer);
+            return;
+        }
+        try {
+            Java.choose('android.webkit.WebView', {
+                onMatch: function (inst) {
+                    if (!WV_INSTANCE) {
+                        WV_INSTANCE = inst;
+                        try {
+                            LAST_URL = inst.getUrl();
+                        } catch (e) {}
+                        console.log('[hook] captured WebView ' + LAST_URL);
+                    }
+                },
+                onComplete: function () {}
+            });
+        } catch (e) {
+            console.log('[hook] choose WebView err ' + e);
+        }
+    }, 3000);
 
     setTimeout(function () {
         try {
