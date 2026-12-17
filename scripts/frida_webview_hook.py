@@ -102,7 +102,8 @@ def drive_login(script):
     fill = (
         "(function(){var i=document.querySelector('.o-input');"
         "if(!i)return 'no-input';"
-        "i.value='%s';"
+        "var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+        "setter.call(i,'%s');"
         "i.dispatchEvent(new Event('input',{bubbles:true}));"
         "i.dispatchEvent(new Event('change',{bubbles:true}));"
         "var c=document.querySelector('img.circle');if(c)c.click();"
@@ -110,6 +111,7 @@ def drive_login(script):
     )
     print("[login] fill", js(script, fill), flush=True)
     time.sleep(3)
+    print("[login] check", js_eval(script, "JSON.stringify({phone:document.querySelector('.o-input')?document.querySelector('.o-input').value:'',cls:document.querySelector('.sfx')?document.querySelector('.sfx').className:''})"), flush=True)
     dump_page_text(script, "filled")
     send_js = (
         "(function(){var b=document.querySelector('.sfx');if(!b)return 'no-send';"
