@@ -1,6 +1,8 @@
 """在 Redroid 里用 Frida attach App，hook WebView/CookieManager，记录 cookie 行为。"""
 
 import pathlib
+import re
+import subprocess
 import sys
 import time
 
@@ -44,7 +46,22 @@ def main():
     if spawn:
         device.resume(pid)
         print("[runner] resumed", flush=True)
-    time.sleep(90)
+    time.sleep(25)
+    try:
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "uiautomator", "dump", "/sdcard/window.xml"], timeout=20, check=False)
+        xml = subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "cat", "/sdcard/window.xml"], text=True, errors="ignore", timeout=20)
+        print("[runner] ui len", len(xml), flush=True)
+        for m in re.finditer(r'text="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+            t = m.group(1)
+            if "网龄" in t:
+                x = (int(m.group(2)) + int(m.group(4))) // 2
+                y = (int(m.group(3)) + int(m.group(5))) // 2
+                print("[runner] tap", t, x, y, flush=True)
+                subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(x), str(y)], timeout=20, check=False)
+                break
+    except Exception as e:
+        print("[runner] tap err", e, flush=True)
+    time.sleep(65)
     try:
         session.detach()
     except Exception:
