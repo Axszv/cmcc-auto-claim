@@ -115,7 +115,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          APP_PID="$(head -1 diagnostics/app_pid.txt | tr -d '\r')"
+          APP_PID="$(awk '{print $1}' diagnostics/app_pid.txt | tr -d '\r')"
           echo "attaching to pid $APP_PID"
           frida-dexdump -U -p "$APP_PID" -o dex_dump \
             2>&1 | tee diagnostics/frida-dexdump.log
