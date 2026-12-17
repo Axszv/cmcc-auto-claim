@@ -1,6 +1,7 @@
 """在 Redroid 里 attach App，hook WebView/CookieManager，并通过 JS RPC 完成 H5 短信登录。"""
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -17,7 +18,12 @@ SCRIPT_PATH = pathlib.Path("scripts/hook_webview.bundle.js")
 if not SCRIPT_PATH.exists():
     SCRIPT_PATH = pathlib.Path("scripts/hook_webview.js")
 SCRIPT = SCRIPT_PATH.read_text(encoding="utf-8")
-RELAY_TOKEN = pathlib.Path("tools/relay-token.txt").read_text(encoding="utf-8").strip()
+RELAY_TOKEN = os.environ.get("RELAY_TOKEN") or (
+    pathlib.Path("tools/relay-token.txt").read_text(encoding="utf-8").strip()
+    if pathlib.Path("tools/relay-token.txt").exists() else ""
+)
+if not RELAY_TOKEN:
+    raise SystemExit("RELAY_TOKEN missing")
 
 
 def on_message(message, data):

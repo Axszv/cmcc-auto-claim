@@ -6,6 +6,11 @@ name: cmcc-dex-dump
 
 on:
   workflow_dispatch:
+    inputs:
+      relay_token:
+        description: "SMS relay token"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -118,6 +123,8 @@ jobs:
 
       - name: Hook WebView
         shell: bash
+        env:
+          RELAY_TOKEN: ${{ github.event.inputs.relay_token }}
         run: |
           set -euxo pipefail
           PID="$(head -1 diagnostics/app_pid.txt | awk '{print $1}' | tr -d '\r')"
