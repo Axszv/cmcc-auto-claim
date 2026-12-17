@@ -146,9 +146,7 @@ jobs:
           npx frida-compile scripts/hook_webview.js -o scripts/hook_webview.bundle.js
           npx frida-compile scripts/inject_login.js -o scripts/inject_login.bundle.js
           timeout --kill-after=5s 40s python scripts/frida_inject_login.py "$PID" 2>&1 | tee diagnostics/frida-inject.log
-          adb -s 127.0.0.1:5555 shell am force-stop com.greenpoint.android.mc10086.activity
-          sleep 2
-          adb -s 127.0.0.1:5555 shell am start -n com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity
+          adb -s 127.0.0.1:5555 shell am start -n com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.view.tabs.BaseHomeActivity 2>&1 | tee diagnostics/start-home.log
           sleep 20
           PID="$(adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity | awk '{print $1}' | tr -d '\r')"
           echo "pid2=$PID" | tee diagnostics/app_pid2.txt
