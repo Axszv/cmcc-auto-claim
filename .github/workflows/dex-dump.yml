@@ -116,32 +116,17 @@ jobs:
           sleep 5
           adb -s 127.0.0.1:5555 shell ps -A | grep frida-server | tee diagnostics/frida-process.txt
 
-      - name: Dump dex
+      - name: Hook WebView
         shell: bash
         run: |
           set -euxo pipefail
-          python - <<'PY'
-          import pathlib
-          import frida_dexdump
-          p = pathlib.Path(frida_dexdump.__file__).parent / "__main__.py"
-          s = p.read_text()
-          old = "        for dex in ranges:\n            try:\n                bs = self.agent.memory_dump(dex['addr'], dex['size'])"
-          new = (
-              "        for dex in ranges:\n"
-              "            if dex['size'] > 100 * 1024 * 1024:\n"
-              "                logger.info('[-] skip huge dex size={}'.format(hex(dex['size'])))\n"
-              "                continue\n"
-              "            try:\n"
-              "                bs = self.agent.memory_dump(dex['addr'], dex['size'])"
-          )
-          assert old in s
-          p.write_text(s.replace(old, new))
-          print("patched", p)
-          PY
-          frida-dexdump -FU -o dex_dump -d --sleep 30 \
-            2>&1 | tee diagnostics/frida-dexdump.log
-          find dex_dump -type f -printf '%f %s\n' | tee diagnostics/dex-files.txt
-          test "$(find dex_dump -name '*.dex' | wc -l)" -gt 0
+          adb -s 127.0.0.1:5555 shell am force-stop com.greenpoint.android.mc10086.activity
+          sleep 2
+          adb -s 127.0.0.1:5555 shell am start -n             com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity
+          sleep 12
+          PID="$(adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity | awk '{print $1}' | tr -d '')"
+          echo "pid=$PID" | tee diagnostics/app_pid.txt
+          timeout --kill-after=5s 70s python scripts/frida_webview_hook.py "$PID"             2>&1 | tee diagnostics/frida-webview-hook.log
 
       - name: Collect diagnostics
         if: always()
