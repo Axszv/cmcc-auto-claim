@@ -50,6 +50,16 @@ jobs:
             "https://res.app.coc.10086.cn/downfile/apk/ChinaMobile10086.apk"
           echo "apk_bytes=$(stat -c%s artifacts/cmcc.apk)" | tee diagnostics/apk.txt
 
+      - name: Enable Android Binder devices
+        shell: bash
+        run: |
+          set -euxo pipefail
+          if ! sudo modprobe binder_linux; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe binder_linux
+          fi
+          modinfo binder_linux > diagnostics/binder.txt 2>&1 || true
+
       - name: Start Redroid
         shell: bash
         run: |
