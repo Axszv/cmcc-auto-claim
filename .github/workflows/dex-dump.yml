@@ -134,7 +134,7 @@ jobs:
           s = open("diagnostics/ui-start.xml", encoding="utf-8", errors="ignore").read()
           for m in re.finditer(r'text="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s):
               t = m.group(1)
-              if any(k in t for k in ("同意", "接受", "知道了", "确定")):
+              if t.strip() in ("同意", "同意并继续", "同意并授权", "接受", "知道了", "确定"):
                   x = (int(m.group(2)) + int(m.group(4))) // 2
                   y = (int(m.group(3)) + int(m.group(5))) // 2
                   print("tap", t, x, y, flush=True)
