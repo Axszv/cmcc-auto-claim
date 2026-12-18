@@ -71,7 +71,7 @@ def js_eval(script, code):
 
 
 def dump_page_text(script, tag):
-    r = js_eval(script, "document.body.innerHTML.slice(0,1500)+'||INPUTS:'+JSON.stringify(Array.from(document.querySelectorAll('input')).map(i=>({c:i.className,p:i.placeholder,v:i.value})))" )
+    r = js_eval(script, "document.body.innerText.slice(0,1200)+'||BTNS:'+JSON.stringify(Array.from(document.querySelectorAll('button,div,span,a')).filter(e=>e.textContent&&e.textContent.trim()&&e.offsetParent!==null).slice(0,50).map(e=>e.textContent.trim().slice(0,40)))" )
     print("[page %s]" % tag, str(r)[:1000], flush=True)
 
 
