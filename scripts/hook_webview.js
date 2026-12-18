@@ -94,7 +94,17 @@ Java.perform(function () {
                 run: function () {
                     try {
                         if (WV_INSTANCE && PENDING_JS) {
-                            WV_INSTANCE.evaluateJavascript(PENDING_JS, JsCallback.$new());
+                            var cur = null;
+                            for (var i = 0; i < WVS.length; i++) {
+                                if (WVS[i].inst === WV_INSTANCE) { cur = WVS[i]; break; }
+                            }
+                            if (cur && cur.cls && cur.cls.indexOf('tencent') >= 0) {
+                                WV_INSTANCE.loadUrl('javascript:' + PENDING_JS);
+                            } else if (JsCallback) {
+                                WV_INSTANCE.evaluateJavascript(PENDING_JS, JsCallback.$new());
+                            } else {
+                                WV_INSTANCE.loadUrl('javascript:' + PENDING_JS);
+                            }
                         }
                     } catch (e) {
                         console.log('[ui-js] err ' + e);
@@ -128,24 +138,26 @@ Java.perform(function () {
             return;
         }
         try {
-            Java.choose('android.webkit.WebView', {
-                onMatch: function (inst) {
-                    var u = '';
-                    try { u = String(inst.getUrl() || ''); } catch (e) {}
-                    var found = false;
-                    for (var i = 0; i < WVS.length; i++) {
-                        if (WVS[i].inst === inst) { found = true; break; }
-                    }
-                    if (!found) {
-                        WVS.push({ inst: inst, url: u });
-                        console.log('[hook] WebView[' + (WVS.length - 1) + '] ' + u);
-                    }
-                    if (!WV_INSTANCE || u.indexOf('ageFeedbackV2Yk') >= 0) {
-                        WV_INSTANCE = inst;
-                        LAST_URL = u;
-                    }
-                },
-                onComplete: function () {}
+            ['android.webkit.WebView', 'com.tencent.smtt.sdk.WebView'].forEach(function (cls) {
+                Java.choose(cls, {
+                    onMatch: function (inst) {
+                        var u = '';
+                        try { u = String(inst.getUrl() || ''); } catch (e) {}
+                        var found = false;
+                        for (var i = 0; i < WVS.length; i++) {
+                            if (WVS[i].inst === inst) { found = true; break; }
+                        }
+                        if (!found) {
+                            WVS.push({ inst: inst, url: u, cls: cls });
+                            console.log('[hook] ' + cls + '[' + (WVS.length - 1) + '] ' + u);
+                        }
+                        if (!WV_INSTANCE || u.indexOf('ageFeedbackV2Yk') >= 0) {
+                            WV_INSTANCE = inst;
+                            LAST_URL = u;
+                        }
+                    },
+                    onComplete: function () {}
+                });
             });
         } catch (e) {
             console.log('[hook] choose WebView err ' + e);
