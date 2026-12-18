@@ -151,10 +151,7 @@ Java.perform(function () {
                             WVS.push({ inst: inst, url: u, cls: cls });
                             console.log('[hook] ' + cls + '[' + (WVS.length - 1) + '] ' + u);
                         }
-                        if (cls.indexOf('tencent') >= 0) {
-                            WV_INSTANCE = inst;
-                            LAST_URL = u;
-                        } else if (!WV_INSTANCE || u.indexOf('ageFeedbackV2Yk') >= 0) {
+                        if (!WV_INSTANCE) {
                             WV_INSTANCE = inst;
                             LAST_URL = u;
                         }
