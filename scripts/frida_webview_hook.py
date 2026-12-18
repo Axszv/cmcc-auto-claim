@@ -180,9 +180,10 @@ def drive_login(script):
         "if(e.textContent&&e.textContent.indexOf(t)>=0&&e.textContent.length<40&&e.offsetParent!==null){e.click();return 'clicked '+e.tagName+':'+e.textContent.trim();}}"
         "return 'not-found'})()"
     )
-    print("[claim] click成长礼", js_eval(script, click_js % "成长礼"), flush=True)
-    time.sleep(4)
-    dump_page_text(script, "after成长礼")
+    for tab in ["成长礼", "生日礼", "惊喜礼", "福利日"]:
+        print("[claim] click tab", tab, js_eval(script, click_js % tab), flush=True)
+        time.sleep(4)
+        dump_page_text(script, "tab" + tab)
     print("[claim] click2GB", js_eval(script, click_contains_js % "2GB"), flush=True)
     time.sleep(4)
     dump_page_text(script, "after2GB")
