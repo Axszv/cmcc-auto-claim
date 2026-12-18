@@ -180,10 +180,21 @@ def drive_login(script):
         "if(e.textContent&&e.textContent.indexOf(t)>=0&&e.textContent.length<40&&e.offsetParent!==null){e.click();return 'clicked '+e.tagName+':'+e.textContent.trim();}}"
         "return 'not-found'})()"
     )
-    for tab in ["成长礼", "生日礼", "惊喜礼", "福利日"]:
-        print("[claim] click tab", tab, js_eval(script, click_js % tab), flush=True)
-        time.sleep(4)
-        dump_page_text(script, "tab" + tab)
+    try:
+        import pathlib as _p
+        _p.Path("diagnostics/h5-loggedin.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+        print("[shot] saved diagnostics/h5-loggedin.png", flush=True)
+    except Exception as e:
+        print("[shot] err", e, flush=True)
+    alt_js = "(function(){var e=document.querySelector('img[alt=\"2GB\"]');if(!e)return 'no-img';e.click();return 'clicked-2GB-img'})()"
+    print("[claim] click img[alt=2GB]", js_eval(script, alt_js), flush=True)
+    time.sleep(4)
+    dump_page_text(script, "after2GBimg")
+    try:
+        pathlib.Path("diagnostics/h5-after2GB.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+        print("[shot] saved diagnostics/h5-after2GB.png", flush=True)
+    except Exception as e:
+        print("[shot] err", e, flush=True)
     print("[claim] click2GB", js_eval(script, click_contains_js % "2GB"), flush=True)
     time.sleep(4)
     dump_page_text(script, "after2GB")
