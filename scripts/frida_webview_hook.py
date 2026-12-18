@@ -186,8 +186,24 @@ def drive_login(script):
         print("[shot] saved diagnostics/h5-loggedin.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
-    print("[claim] adb tap 立即领取 853 1710", flush=True)
-    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "853", "1710"], timeout=20, check=False)
+    print("[claim] html片段", js_eval(script, "(function(){var h=document.body.innerHTML;var i=h.indexOf('立即领取');return i+'|'+(i>=0?h.slice(i-300,i+300):'none')})()"), flush=True)
+    try:
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "uiautomator", "dump", "/sdcard/window.xml"], timeout=20, check=False)
+        xml = subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "cat", "/sdcard/window.xml"], text=True, errors="ignore", timeout=20)
+        print("[claim] ui len", len(xml), flush=True)
+        done = False
+        for m in re.finditer(r'text="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+            if "立即领取" in m.group(1):
+                x = (int(m.group(2)) + int(m.group(4))) // 2
+                y = (int(m.group(3)) + int(m.group(5))) // 2
+                print("[claim] uiautomator tap", m.group(1), x, y, flush=True)
+                subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(x), str(y)], timeout=20, check=False)
+                done = True
+                break
+        if not done:
+            print("[claim] ui no 立即领取", flush=True)
+    except Exception as e:
+        print("[claim] ui err", e, flush=True)
     time.sleep(4)
     dump_page_text(script, "after立即领取")
     try:
