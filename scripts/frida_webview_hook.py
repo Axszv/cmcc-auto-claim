@@ -186,7 +186,8 @@ def drive_login(script):
         print("[shot] saved diagnostics/h5-loggedin.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
-    print("[claim] click 立即领取", js_eval(script, click_contains_js % "立即领取"), flush=True)
+    print("[claim] adb tap 立即领取 853 1710", flush=True)
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "853", "1710"], timeout=20, check=False)
     time.sleep(4)
     dump_page_text(script, "after立即领取")
     try:
