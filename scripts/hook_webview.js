@@ -161,7 +161,7 @@ Java.perform(function () {
                         var intent = Intent.$new();
                         intent.setClassName('com.greenpoint.android.mc10086.activity', 'com.cmccit.webview.ac.CommonHtml5Activity');
                         var b = Bundle.$new();
-                        b.putString('url', 'https://dev.coc.10086.cn/coc/web6/ageFeedbackV2/?pageId=1879720710683729920&channelId=P00000001090&iteration=t');
+                        b.putString('url', 'https://dev.coc.10086.cn/coc/web6/ageFeedbackV2Yk/?pageId=1942831183737307136&channelId=P00000128720');
                         intent.putExtra('bundle', b);
                         intent.addFlags(268435456);
                         inst.startActivity(intent);
