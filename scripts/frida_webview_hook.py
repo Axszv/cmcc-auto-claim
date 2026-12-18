@@ -166,18 +166,6 @@ def drive_login(script):
     time.sleep(15)
     dump_page_text(script, "loggedIn")
 
-    claim_js = (
-        "(function(){function walk(vm,d){if(!vm||d>12)return null;"
-        "if(typeof vm.chooseClick==='function')return vm;"
-        "var cs=vm.$children||[];for(var i=0;i<cs.length;i++){var r=walk(cs[i],d+1);if(r)return r;}"
-        "return null;}var root=document.querySelector('#app');"
-        "var vm=walk(root&&root.__vue__,0);if(!vm)return 'no-vm';"
-        "vm.chooseClick('2GB');return 'called'})()"
-    )
-    print("[claim] choose2GB", js_eval(script, claim_js), flush=True)
-    time.sleep(4)
-    dump_page_text(script, "after2GB")
-
     click_js = (
         "(function(){var t='%s';"
         "var es=Array.from(document.querySelectorAll('div,button,span,a'));"
@@ -185,6 +173,19 @@ def drive_login(script):
         "if(e.textContent&&e.textContent.trim()===t&&e.offsetParent!==null){e.click();return 'clicked '+e.tagName;}}"
         "return 'not-found'})()"
     )
+    click_contains_js = (
+        "(function(){var t='%s';"
+        "var es=Array.from(document.querySelectorAll('div,button,span,a,img'));"
+        "for(var i=0;i<es.length;i++){var e=es[i];"
+        "if(e.textContent&&e.textContent.indexOf(t)>=0&&e.textContent.length<40&&e.offsetParent!==null){e.click();return 'clicked '+e.tagName+':'+e.textContent.trim();}}"
+        "return 'not-found'})()"
+    )
+    print("[claim] click成长礼", js_eval(script, click_js % "成长礼"), flush=True)
+    time.sleep(4)
+    dump_page_text(script, "after成长礼")
+    print("[claim] click2GB", js_eval(script, click_contains_js % "2GB"), flush=True)
+    time.sleep(4)
+    dump_page_text(script, "after2GB")
     print("[claim] click领取", js_eval(script, click_js % "领取"), flush=True)
     time.sleep(4)
     dump_page_text(script, "after领取")
