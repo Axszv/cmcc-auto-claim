@@ -186,24 +186,25 @@ def drive_login(script):
         print("[shot] saved diagnostics/h5-loggedin.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
-    alt_js = "(function(){var e=document.querySelector('img[alt=\"2GB\"]');if(!e)return 'no-img';e.click();return 'clicked-2GB-img'})()"
-    print("[claim] click img[alt=2GB]", js_eval(script, alt_js), flush=True)
+    print("[claim] click 立即领取", js_eval(script, click_contains_js % "立即领取"), flush=True)
     time.sleep(4)
-    dump_page_text(script, "after2GBimg")
+    dump_page_text(script, "after立即领取")
     try:
         pathlib.Path("diagnostics/h5-after2GB.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
         print("[shot] saved diagnostics/h5-after2GB.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
-    print("[claim] click2GB", js_eval(script, click_contains_js % "2GB"), flush=True)
-    time.sleep(4)
-    dump_page_text(script, "after2GB")
-    print("[claim] click领取", js_eval(script, click_js % "领取"), flush=True)
-    time.sleep(4)
-    dump_page_text(script, "after领取")
-    print("[claim] click确定", js_eval(script, click_js % "确定"), flush=True)
+    for label in ["确定", "确认领取", "确认", "知道了"]:
+        print("[claim] click", label, js_eval(script, click_contains_js % label), flush=True)
+        time.sleep(3)
+        dump_page_text(script, "after" + label)
     time.sleep(8)
-    dump_page_text(script, "after确定")
+    dump_page_text(script, "final")
+    try:
+        pathlib.Path("diagnostics/h5-final.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+        print("[shot] saved diagnostics/h5-final.png", flush=True)
+    except Exception as e:
+        print("[shot] err", e, flush=True)
 
     js(script, "document.title='DONE'")
     try:
