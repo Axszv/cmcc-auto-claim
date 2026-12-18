@@ -1,5 +1,6 @@
 const Java = require('frida-java-bridge').default;
 var WV_INSTANCE = null;
+var WVS = [];
 var LAST_URL = '';
 var PENDING_JS = '';
 var JS_RESULT = '';
@@ -129,12 +130,19 @@ Java.perform(function () {
         try {
             Java.choose('android.webkit.WebView', {
                 onMatch: function (inst) {
-                    if (!WV_INSTANCE) {
+                    var u = '';
+                    try { u = String(inst.getUrl() || ''); } catch (e) {}
+                    var found = false;
+                    for (var i = 0; i < WVS.length; i++) {
+                        if (WVS[i].inst === inst) { found = true; break; }
+                    }
+                    if (!found) {
+                        WVS.push({ inst: inst, url: u });
+                        console.log('[hook] WebView[' + (WVS.length - 1) + '] ' + u);
+                    }
+                    if (!WV_INSTANCE || u.indexOf('ageFeedbackV2Yk') >= 0) {
                         WV_INSTANCE = inst;
-                        try {
-                            LAST_URL = inst.getUrl();
-                        } catch (e) {}
-                        console.log('[hook] captured WebView ' + LAST_URL);
+                        LAST_URL = u;
                     }
                 },
                 onComplete: function () {}
@@ -213,6 +221,19 @@ rpc.exports = {
     },
     result: function () {
         return JS_RESULT;
+    },
+    select: function (part) {
+        for (var i = WVS.length - 1; i >= 0; i--) {
+            if (WVS[i].url && WVS[i].url.indexOf(part) >= 0) {
+                WV_INSTANCE = WVS[i].inst;
+                LAST_URL = WVS[i].url;
+                return 'selected ' + LAST_URL;
+            }
+        }
+        return 'no-match ' + JSON.stringify(WVS.map(function (w) { return w.url; }));
+    },
+    urls: function () {
+        return JSON.stringify(WVS.map(function (w) { return w.url; }));
     },
     title: function () {
         try {

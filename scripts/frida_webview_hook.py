@@ -88,6 +88,11 @@ def drive_login(script):
             break
         time.sleep(2)
     time.sleep(8)
+    try:
+        print("[login] select", script.exports_sync.select("ageFeedbackV2Yk"), flush=True)
+        print("[login] urls", script.exports_sync.urls(), flush=True)
+    except Exception as e:
+        print("[login] select err", e, flush=True)
 
     dump_page_text(script, "initial")
     r = js_eval(script, "document.querySelector('img[src*=\"noLogin.png\"]')?'NOLOGIN':'OTHER'")
