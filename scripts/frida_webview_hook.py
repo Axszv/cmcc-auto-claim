@@ -89,6 +89,7 @@ def drive_login(script):
         time.sleep(2)
     time.sleep(8)
     try:
+        print("[login] selectx5", script.exports_sync.selectx5(), flush=True)
         print("[login] select", script.exports_sync.select("ageFeedbackV2Yk"), flush=True)
         print("[login] urls", script.exports_sync.urls(), flush=True)
     except Exception as e:

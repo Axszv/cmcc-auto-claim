@@ -151,7 +151,10 @@ Java.perform(function () {
                             WVS.push({ inst: inst, url: u, cls: cls });
                             console.log('[hook] ' + cls + '[' + (WVS.length - 1) + '] ' + u);
                         }
-                        if (!WV_INSTANCE || u.indexOf('ageFeedbackV2Yk') >= 0) {
+                        if (cls.indexOf('tencent') >= 0) {
+                            WV_INSTANCE = inst;
+                            LAST_URL = u;
+                        } else if (!WV_INSTANCE || u.indexOf('ageFeedbackV2Yk') >= 0) {
                             WV_INSTANCE = inst;
                             LAST_URL = u;
                         }
@@ -233,6 +236,16 @@ rpc.exports = {
     },
     result: function () {
         return JS_RESULT;
+    },
+    selectx5: function () {
+        for (var i = 0; i < WVS.length; i++) {
+            if (WVS[i].cls && WVS[i].cls.indexOf('tencent') >= 0) {
+                WV_INSTANCE = WVS[i].inst;
+                LAST_URL = WVS[i].url;
+                return 'selected X5';
+            }
+        }
+        return 'no X5';
     },
     select: function (part) {
         for (var i = WVS.length - 1; i >= 0; i--) {
