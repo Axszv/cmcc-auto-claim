@@ -193,5 +193,5 @@ curl --ssl-no-revoke -sS -X POST \
 - 风控预热：页面在发码后、兑换前调用 `GET /i/v1/pay/getRiskToken/<user_id>`；失败不阻断直调流程，仅记录日志。
 - 短信：SmsForwarder → `https://sms.axs.dpdns.org/latest`，按 baseline `ts` 取新码；线上 token 存 repo secret `RELAY_TOKEN`。
 - 脚本：`tools/coupon_api.py` 支持 `query` / `redeem`，`DRY_RUN=1` 只打印参数不实际发码或兑换；`tools/capture_redeem_requests.py` 用同源页面原生模块拦截请求，不产生真实短信。
-- 工作流：`.github/workflows/coupon-direct-api.yml`，手动触发，参数 `phone/target_name/relay_account/sms_codes/channel/dry_run`，运行 `python tools/coupon_api.py redeem` 并上传日志。
+- 工作流：`.github/workflows/coupon-direct-api.yml`，手动触发，参数 `phone/target_name/relay_account/sms_codes/channel/dry_run`，运行 `python tools/coupon_api.py redeem` 并上传日志。2GB 券标注「限客户端内兑换」，所以 `channel` 默认用 `11`（中国移动 App 渠道），与真机成功流程一致。
 - 当前账号的 2GB 券已在真机兑换成功，所以查询接口返回的是剩余 14 张券；再次运行前需要有未兑换的 2GB 券。脚本按 `busiType=ll01 && pCardType=001` 或名称关键字定位，找不到时直接退出并列出当前券名，避免误兑换其他券。

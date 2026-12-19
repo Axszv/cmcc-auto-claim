@@ -323,7 +323,7 @@ def find_target(coupons: list[dict], wanted: str) -> dict:
 
 
 def redeem(phone: str, wanted: str) -> dict:
-    channel = env("CHANNEL", "0003")
+    channel = env("CHANNEL", "11")
     coupons = query_coupons(phone)
     target = find_target(coupons, wanted)
     uid = user_id(phone)

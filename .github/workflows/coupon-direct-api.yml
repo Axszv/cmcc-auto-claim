@@ -24,9 +24,9 @@ on:
         required: false
         default: ""
       channel:
-        description: "Use channel id"
+        description: "Use channel id (11 = China Mobile App)"
         required: false
-        default: "0003"
+        default: "11"
       dry_run:
         description: "Dry run: stop before sending SMS"
         required: false
