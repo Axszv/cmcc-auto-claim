@@ -109,11 +109,19 @@ Java.perform(function () {
                                 var names = [];
                                 for (var k = 0; k < fs.length; k++) names.push(fs[k].getName());
                                 console.log('[bridge] provider fields ' + names.join(','));
-                                names.filter(function (n) { return /interface|js/i.test(n); }).forEach(function (fn) {
+                                names.forEach(function (fn) {
                                     try {
                                         var f = provider.getClass().getDeclaredField(fn);
                                         f.setAccessible(true);
-                                        console.log('[bridge] provider field ' + fn + ' => ' + String(f.get(provider)));
+                                        var v = f.get(provider);
+                                        console.log('[bridge] provider field ' + fn + ' => ' + String(v).slice(0, 300));
+                                        if (v && v.entrySet) {
+                                            var it = v.entrySet().iterator();
+                                            while (it.hasNext()) {
+                                                var e = it.next();
+                                                console.log('[bridge] map ' + fn + ' key=' + e.getKey() + ' cls=' + (e.getValue() ? e.getValue().getClass().getName() : 'null'));
+                                            }
+                                        }
                                     } catch (e) {}
                                 });
                             } catch (e) {}
