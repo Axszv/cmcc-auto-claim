@@ -136,7 +136,7 @@ jobs:
           HASH="$(openssl x509 -inform PEM -subject_hash_old -in tools/mitmproxy-ca-cert.pem | head -1)"
           echo "ca hash=$HASH" | tee diagnostics/mitm-ca-hash.txt
           adb -s 127.0.0.1:5555 root
-          adb -s 127.0.0.1:5555 remount
+          adb -s 127.0.0.1:5555 shell mount -o rw,remount /system || true
           adb -s 127.0.0.1:5555 push tools/mitmproxy-ca-cert.pem /data/local/tmp/mitm-ca.pem
           adb -s 127.0.0.1:5555 shell cp /data/local/tmp/mitm-ca.pem "/system/etc/security/cacerts/$HASH.0"
           adb -s 127.0.0.1:5555 shell chmod 644 "/system/etc/security/cacerts/$HASH.0"
