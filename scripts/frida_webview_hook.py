@@ -105,11 +105,13 @@ def adb_tap(xy, tag):
 def redeem_flow(script, finalize):
     # 已领取后，网龄页同一位置变成「2GB 流量月包券 本月已领取 / 去使用」
     steps = [
-        (CLAIM_TAP, "netage-use"),
+        (CLAIM_TAP, "netage-use", 15),
+        (REDEEM_COUPON_USE_TAP, "coupon-use", 6),
+        (REDEEM_DETAIL_USE_TAP, "detail-use", 6),
     ]
-    for xy, tag in steps:
+    for xy, tag, wait in steps:
         adb_tap(xy, tag)
-        time.sleep(4)
+        time.sleep(wait)
         screenshot("redeem-%s.png" % tag)
         dump_page_text(script, "redeem-" + tag)
     if not finalize:
