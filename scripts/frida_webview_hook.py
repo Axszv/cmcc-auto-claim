@@ -223,6 +223,8 @@ def drive_login(script):
         subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "389", "1372"], timeout=20, check=False)
         subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code2], timeout=20, check=False)
         time.sleep(1)
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
+        time.sleep(1)
         subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "540", "1577"], timeout=20, check=False)
         print("[claim2] tapped 确认领取", flush=True)
     time.sleep(10)
