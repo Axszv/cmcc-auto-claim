@@ -1,0 +1,104 @@
+name: cmcc-coupon-direct-api
+
+# 线上直调卡券中心接口：查询 2GB 券 -> 风控预热 -> 发短信 -> 收码 -> 确认兑换。
+# 不依赖 Redroid / WebView / 真机 ADB。
+# 登录态从 GitHub Actions secret COUPON_STATE_JSON 写入 tools/coupon_center_state.json。
+
+on:
+  workflow_dispatch:
+    inputs:
+      phone:
+        description: "Target phone number"
+        required: false
+        default: "13691121203"
+      target_name:
+        description: "Coupon name keyword"
+        required: false
+        default: "2GB"
+      relay_account:
+        description: "SMS relay account name (optional)"
+        required: false
+        default: ""
+      sms_codes:
+        description: "Manual SMS code, comma separated (optional)"
+        required: false
+        default: ""
+      channel:
+        description: "Use channel id"
+        required: false
+        default: "0003"
+      dry_run:
+        description: "Dry run: stop before sending SMS"
+        required: false
+        default: "false"
+      relay_token:
+        description: "SMS relay token override (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cmcc-coupon-direct-api
+  cancel-in-progress: false
+
+jobs:
+  redeem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python -m pip install -q --upgrade pip
+          python -m pip install -q cryptography
+
+      - name: Restore login state
+        shell: bash
+        env:
+          COUPON_STATE_JSON: ${{ secrets.COUPON_STATE_JSON }}
+        run: |
+          set -euxo pipefail
+          if [ -z "${COUPON_STATE_JSON}" ]; then
+            echo "::error::COUPON_STATE_JSON secret is missing"
+            exit 1
+          fi
+          printf '%s' "${COUPON_STATE_JSON}" > tools/coupon_center_state.json
+          python - <<'PY'
+          import json
+          d = json.load(open('tools/coupon_center_state.json', encoding='utf-8'))
+          print('state cookies', len(d.get('cookies', [])))
+          PY
+
+      - name: Redeem coupon
+        shell: bash
+        env:
+          PHONE: ${{ github.event.inputs.phone }}
+          TARGET_NAME: ${{ github.event.inputs.target_name }}
+          RELAY_ACCOUNT: ${{ github.event.inputs.relay_account }}
+          SMS_CODES: ${{ github.event.inputs.sms_codes }}
+          CHANNEL: ${{ github.event.inputs.channel }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          RELAY_TOKEN: ${{ github.event.inputs.relay_token || secrets.RELAY_TOKEN }}
+          SMS_TIMEOUT: "150"
+        run: |
+          set -euxo pipefail
+          python tools/coupon_api.py redeem 2>&1 | tee diagnostics-direct-api.log
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmcc-direct-api-${{ github.run_id }}
+          path: diagnostics-direct-api.log
+          if-no-files-found: warn
+          retention-days: 30

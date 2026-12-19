@@ -181,3 +181,17 @@ curl --ssl-no-revoke -sS -X POST \
   - `drive_login()` 完成登录 + 两段验证码领取；
   - 自动导出 `h5-loggedin.png`、`h5-after2GB.png`、`h5-final.png`。
 - `.github/workflows/dex-dump.yml`：ARM runner、Redroid、Frida 17、禁用推送服务、`relay_token` 输入、280s 超时。
+
+## 14. 线上直调 API 方案（2026-12-19，不依赖 Redroid / 真机 ADB）
+
+真机实际兑换后，从卡券中心页面 JS 与原生调用中还原出完整 HTTP 链路，已在本地用浏览器登录态验证查询接口，并把兑换链路固化为线上脚本。
+
+- 登录态：`tools/coupon_center_state.json` 中的 `touch.10086.cn` Cookie。线上通过 repo secret `COUPON_STATE_JSON` 注入，不进代码仓库。
+- 查询：`POST /i/v1/cust/pcardAndGiftQry/<user_id>`，请求/响应均为 AES-GCM + 双层 base64；`user_id` 是手机号 AES-CBC(key=iv=`043AOQGK6ykklyZA`) + 双层 base64。
+- 发码：`POST /i/v1/cust/commonSms/<user_id>`，AES-CBC + 双层 base64。2GB 流量券对应 `msgType="03"`、`busiActId=activityId`、`pcardNo`、`pCardName=couponValue+unitFormat+pCardTypeName`。
+- 兑换：`POST /i/v1/cust/flow/coupongive/<user_id>`，AES-CBC + 双层 base64。参数 `cardVersion/channel/payPhoneNo/pCardNo/phoneNo/smsCode/wtAc/wtAcId/smsCheck`。
+- 风控预热：页面在发码后、兑换前调用 `GET /i/v1/pay/getRiskToken/<user_id>`；失败不阻断直调流程，仅记录日志。
+- 短信：SmsForwarder → `https://sms.axs.dpdns.org/latest`，按 baseline `ts` 取新码；线上 token 存 repo secret `RELAY_TOKEN`。
+- 脚本：`tools/coupon_api.py` 支持 `query` / `redeem`，`DRY_RUN=1` 只打印参数不实际发码或兑换；`tools/capture_redeem_requests.py` 用同源页面原生模块拦截请求，不产生真实短信。
+- 工作流：`.github/workflows/coupon-direct-api.yml`，手动触发，参数 `phone/target_name/relay_account/sms_codes/channel/dry_run`，运行 `python tools/coupon_api.py redeem` 并上传日志。
+- 当前账号的 2GB 券已在真机兑换成功，所以查询接口返回的是剩余 14 张券；再次运行前需要有未兑换的 2GB 券。脚本按 `busiType=ll01 && pCardType=001` 或名称关键字定位，找不到时直接退出并列出当前券名，避免误兑换其他券。
