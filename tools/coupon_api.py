@@ -59,6 +59,11 @@ def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+def flag(name: str) -> bool:
+    """把 GitHub Actions 传入的字符串按布尔处理，避免 "false" 被当成真。"""
+    return env(name).lower() not in ("", "0", "false", "no", "off")
+
+
 def state_path() -> Path:
     return Path(env("COUPON_STATE", str(ROOT / "tools" / "coupon_center_state.json")))
 
@@ -212,7 +217,7 @@ def query_coupons(phone: str) -> list[dict]:
     # APP「可使用」tab 的 choseStatus 默认值就是 "1,8,9,21"（见 stc-coupon.js）。
     # 传空 status 会把「卡券历史」里的过期券一起返回，本地曾因此看到 14 张而 APP 只有 8 张。
     status = env("COUPON_STATUS", "1,8,9,21")
-    if env("INCLUDE_ALL_STATUS"):
+    if flag("INCLUDE_ALL_STATUS"):
         status = ""
     params = {
         "loginNo": phone,
@@ -353,7 +358,7 @@ def redeem_rights(phone: str, target: dict, uid: str, channel: str) -> dict:
             "ifProvSendMsg": "1",
         }
         print("[sms] rights params", json.dumps(sms_params, ensure_ascii=False), flush=True)
-        if env("DRY_RUN"):
+        if flag("DRY_RUN"):
             print("[dry-run] skip sendSms", flush=True)
             return {"dry_run": True, "sms_params": sms_params}
         request_json("GET", f"v1/pay/getRiskToken/{uid}", {"token": ""})
@@ -374,7 +379,7 @@ def redeem_rights(phone: str, target: dict, uid: str, channel: str) -> dict:
         "smsCode": code,
     }
     print("[redeem] rights params", json.dumps(use_params, ensure_ascii=False), flush=True)
-    if env("DRY_RUN"):
+    if flag("DRY_RUN"):
         print("[dry-run] skip rightsCouponsUse", flush=True)
         return {"dry_run": True, "use_params": use_params}
 
@@ -421,7 +426,7 @@ def redeem(phone: str, wanted: str) -> dict:
     }
     sms_params = {k: v for k, v in sms_params.items() if v not in (None, "") or k in ("phoneNo", "msgType")}
     print("[sms] params", json.dumps(sms_params, ensure_ascii=False), flush=True)
-    if env("DRY_RUN"):
+    if flag("DRY_RUN"):
         print("[dry-run] skip sendSms", flush=True)
         return {"dry_run": True, "sms_params": sms_params}
 
@@ -445,7 +450,7 @@ def redeem(phone: str, wanted: str) -> dict:
         "smsCheck": str(target.get("smsCheck") or ""),
     }
     print("[redeem] params", json.dumps(use_params, ensure_ascii=False), flush=True)
-    if env("DRY_RUN"):
+    if flag("DRY_RUN"):
         print("[dry-run] skip cardFlowGive", flush=True)
         return {"dry_run": True, "code": code, "use_params": use_params}
 
