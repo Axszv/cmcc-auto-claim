@@ -151,7 +151,15 @@ curl --ssl-no-revoke -sS -X POST \
 - 来源校验：卡券中心文本须含「2GB」「网龄」，详情页须含「网龄成长计划」；空文本只告警，明确不匹配则中止，避免误领其他券。
 - `probe` 模式只走到验证弹窗前，不输入验证码、不消耗券。
 
-## 11. 当前代码固化点
+## 11. 卡券中心抓包进展
+
+- `capture` 模式：Redroid 装系统 CA + mitmdump，产物 `coupon_capture.mitm`（8.1MB）已能解密 App WebView 流量。
+- 卡券中心页面 `mycoupons.html` 加载了，但停在骨架屏：`appsso2.js` 调 `leadeon.getUserInfo` / `checkSessionIsvalid`，Redroid 里没有真实 App 登录态，SSO 初始化失败。
+- 从 `requiretool_8ffd4c2.js` 找到接口名录：`v1/cust/couponQry/`、`v1/cust/couponTypeQry/`、`v1/cust/couponRedeem/`、`v1/cust/couponReceive/`、`v1/cust/rightsCouponsUse/` 等。
+- `appsso2.js` 中有 `/i/v1/cust/initMessage` 初始化接口，AES key/iv 由常量数组拼接得到：`043AOQGK6ykklyZA`，请求体 `{data, channel:"12"}`，`data=AES(JSON.stringify({UID, sign, deviceInfo}), key, iv)`。
+- 下一步：hook `com.mc10086.cmcc.core.jssdk.privacy.user.YinSiUserInfo.getUserInfo()` 伪造 token，让 `appsso2` 初始化成功，再抓 `couponQry` / `couponRedeem` 的真实请求参数。
+
+## 12. 当前代码固化点
 
 - `scripts/hook_webview.js`：getter fake、CookieManager hook、UI 线程 JS RPC、WebView 实例收集。
 - `scripts/frida_webview_hook.py`：
