@@ -201,11 +201,31 @@ def drive_login(script):
         print("[shot] saved diagnostics/h5-after2GB.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
-    for label in ["确定", "确认领取", "确认", "知道了"]:
-        print("[claim] click", label, js_eval(script, click_contains_js % label), flush=True)
+    base2 = int(relay_latest().get("ts") or 0)
+    print("[claim2] baseline", base2, flush=True)
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "719", "1372"], timeout=20, check=False)
+    print("[claim2] tapped 获取验证码", flush=True)
+
+    code2 = None
+    end = time.time() + 120
+    while time.time() < end:
+        rec = relay_latest()
+        ts = int(rec.get("ts") or 0)
+        c = str(rec.get("code") or "")
+        if ts > base2 and re.fullmatch(r"\d{6}", c):
+            code2 = c
+            print("[claim2] sms", c, flush=True)
+            break
         time.sleep(3)
-        dump_page_text(script, "after" + label)
-    time.sleep(8)
+    if not code2:
+        print("[claim2] NO CODE", flush=True)
+    else:
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "389", "1372"], timeout=20, check=False)
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code2], timeout=20, check=False)
+        time.sleep(1)
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "540", "1577"], timeout=20, check=False)
+        print("[claim2] tapped 确认领取", flush=True)
+    time.sleep(10)
     dump_page_text(script, "final")
     try:
         pathlib.Path("diagnostics/h5-final.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
