@@ -6,6 +6,7 @@ var PENDING_JS = '';
 var JS_RESULT = '';
 var UiRunnable = null;
 var JsCallback = null;
+var USER_TOKEN = '';
 
 const PHONE = '13681128743';
 const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
@@ -77,6 +78,13 @@ Java.perform(function () {
         CM.getCookie.overloads.forEach(function (ov) {
             ov.implementation = function () {
                 var r = ov.call(this, ...arguments);
+                if (r && String(r).indexOf('User-Token=') >= 0) {
+                    var m = String(r).match(/User-Token=([^;]+)/);
+                    if (m && m[1] && m[1] !== USER_TOKEN) {
+                        USER_TOKEN = m[1];
+                        console.log('[hook] captured User-Token ' + USER_TOKEN);
+                    }
+                }
                 console.log('[CookieManager.getCookie] ' + Array.prototype.join.call(arguments, ' || ') + ' => ' + r);
                 return r;
             };
@@ -84,6 +92,43 @@ Java.perform(function () {
         console.log('[hook] CookieManager hooked');
     } catch (e) {
         console.log('[hook] CookieManager err ' + e);
+    }
+
+    try {
+        var UI = Java.use('com.mc10086.cmcc.core.jssdk.privacy.user.YinSiUserInfo');
+        UI.getUserInfo.overloads.forEach(function (ov) {
+            ov.implementation = function () {
+                var r = ov.call(this);
+                console.log('[hook] YinSiUserInfo.getUserInfo called token=' + USER_TOKEN);
+                try {
+                    var cls = Java.use('com.cmccit.webview.bean.user.UserInfoRes');
+                    var obj = Java.cast(r, cls);
+                    var methods = obj.getClass().getDeclaredMethods();
+                    var names = [];
+                    for (var i = 0; i < methods.length; i++) names.push(methods[i].getName());
+                    console.log('[hook] UserInfoRes methods ' + names.join(','));
+                    var fields = obj.getClass().getDeclaredFields();
+                    var fnames = [];
+                    for (var j = 0; j < fields.length; j++) fnames.push(fields[j].getName());
+                    console.log('[hook] UserInfoRes fields ' + fnames.join(','));
+                    ['setToken', 'setTokenId', 'setAccessToken', 'setPhoneNumber', 'setPhoneNum', 'setCid', 'setClientID'].forEach(function (mn) {
+                        try {
+                            if (obj[mn]) {
+                                var val = (mn.indexOf('Token') >= 0) ? USER_TOKEN : PHONE;
+                                obj[mn](val);
+                                console.log('[hook] set ' + mn + ' ' + val);
+                            }
+                        } catch (e) {}
+                    });
+                } catch (e) {
+                    console.log('[hook] UserInfoRes cast err ' + e);
+                }
+                return r;
+            };
+        });
+        console.log('[hook] YinSiUserInfo hooked');
+    } catch (e) {
+        console.log('[hook] YinSiUserInfo err ' + e);
     }
 
     try {

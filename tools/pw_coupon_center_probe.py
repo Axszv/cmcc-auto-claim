@@ -147,6 +147,15 @@ def main():
         page.wait_for_timeout(12000)
         print("url", page.url, flush=True)
         print("title", page.title(), flush=True)
+        if "h.app.coc" in page.url:
+            print("app redirect, retry original URL", flush=True)
+            try:
+                page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(8000)
+                print("retry url", page.url, flush=True)
+            except Exception as e:
+                print("retry err", e, flush=True)
+        ctx.storage_state(path=str(ROOT / "tools" / "coupon_center_state.json"))
         text = page.inner_text("body")
         print("text", text[:2000].replace("\n", " | "), flush=True)
         page.screenshot(path=str(ROOT / "tools" / "coupon_center_probe.png"), full_page=True)
