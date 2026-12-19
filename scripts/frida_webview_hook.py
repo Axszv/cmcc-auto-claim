@@ -354,13 +354,29 @@ def drive_login(script):
 
 def main():
     device = frida.get_usb_device(timeout=20)
-    pid = int(sys.argv[1]) if len(sys.argv) > 1 else device.get_process(PKG).pid
-    print("[runner] attach pid", pid, flush=True)
-    session = device.attach(pid)
-    script = session.create_script(SCRIPT)
-    script.on("message", on_message)
-    script.load()
-    print("[runner] script loaded", flush=True)
+    if MODE == "capture":
+        # spawn 模式：在 App 创建 WebView 之前安装 hook，才能抓到 addJavascriptInterface
+        try:
+            device.kill(PKG)
+        except Exception:
+            pass
+        time.sleep(2)
+        pid = device.spawn([PKG])
+        print("[runner] spawn pid", pid, flush=True)
+        session = device.attach(pid)
+        script = session.create_script(SCRIPT)
+        script.on("message", on_message)
+        script.load()
+        print("[runner] script loaded, resume", flush=True)
+        device.resume(pid)
+    else:
+        pid = int(sys.argv[1]) if len(sys.argv) > 1 else device.get_process(PKG).pid
+        print("[runner] attach pid", pid, flush=True)
+        session = device.attach(pid)
+        script = session.create_script(SCRIPT)
+        script.on("message", on_message)
+        script.load()
+        print("[runner] script loaded", flush=True)
     time.sleep(20)
     drive_login(script)
     time.sleep(20)
