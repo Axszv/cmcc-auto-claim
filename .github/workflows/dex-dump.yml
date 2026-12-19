@@ -12,9 +12,9 @@ on:
         required: false
         default: ""
       mode:
-        description: "claim / probe / redeem"
+        description: "claim_redeem / claim / probe / redeem"
         required: false
-        default: "claim"
+        default: "claim_redeem"
 
 permissions:
   contents: read

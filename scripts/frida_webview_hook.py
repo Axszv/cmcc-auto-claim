@@ -20,7 +20,8 @@ CLAIM_TAP = (849, 1630)              # 成长礼第一项「立即领取」
 VERIFY_GET_CODE_TAP = (719, 1372)    # 安全验证弹窗「获取验证码」
 VERIFY_INPUT_TAP = (389, 1372)       # 安全验证弹窗验证码输入框
 VERIFY_CONFIRM_TAP = (540, 1577)     # 安全验证弹窗「确认领取」（需先收键盘）
-MODE = os.environ.get("MODE", "claim")
+MODE = os.environ.get("MODE", "claim_redeem")
+CLAIM_SUCCESS_VIEW_TAP = (540, 1495)  # 领取成功弹窗「去查看」
 # 兑换路径坐标按用户手机 1080x2340 截图换算到 Redroid 1080x2280
 REDEEM_V4_TAP = (875, 475)           # 网龄页右上角 V4 等级徽章
 REDEEM_PRIZE_VIEW_TAP = (827, 1167)  # 我的奖品弹窗第一条「去查看」
@@ -102,18 +103,34 @@ def adb_tap(xy, tag):
     print("[tap]", tag, xy, flush=True)
 
 
-def redeem_flow(script, finalize):
-    # 已领取后，网龄页同一位置变成「2GB 流量月包券 本月已领取 / 去使用」
-    steps = [
-        (CLAIM_TAP, "netage-use", 60),
-        (REDEEM_COUPON_USE_TAP, "coupon-use", 6),
-        (REDEEM_DETAIL_USE_TAP, "detail-use", 6),
-    ]
-    for xy, tag, wait in steps:
+def guard_source(script, tag, keywords):
+    """页面文本非空时必须命中所有关键词，防止误领其他卡券。"""
+    txt = js_eval(script, "document.body.innerText")
+    if not txt:
+        print("[guard] WARN empty text at", tag, "- rely on screenshot", flush=True)
+        return True
+    missing = [k for k in keywords if k not in txt]
+    if missing:
+        print("[guard] FAIL", tag, "missing", missing, "text", txt[:300], flush=True)
+        return False
+    print("[guard] PASS", tag, flush=True)
+    return True
+
+
+def redeem_tail(script, finalize):
+    """从卡券中心开始：2GB 券去使用 -> 卡券详情去使用 -> 短信验证。"""
+    for xy, tag, wait in [
+        (REDEEM_COUPON_USE_TAP, "coupon-use", 8),
+        (REDEEM_DETAIL_USE_TAP, "detail-use", 8),
+    ]:
         adb_tap(xy, tag)
         time.sleep(wait)
         screenshot("redeem-%s.png" % tag)
         dump_page_text(script, "redeem-" + tag)
+    if tag == "coupon-use" and not guard_source(script, "coupon", ["2GB", "网龄"]):
+        return
+    if tag == "detail-use" and not guard_source(script, "detail", ["网龄成长计划"]):
+        return
     if not finalize:
         print("[redeem] probe stop before verification code", flush=True)
         return
@@ -143,6 +160,15 @@ def redeem_flow(script, finalize):
     time.sleep(10)
     screenshot("redeem-final.png")
     dump_page_text(script, "redeem-final")
+
+
+def redeem_flow(script, finalize):
+    # 已领取后，网龄页同一位置变成「2GB 流量月包券 本月已领取 / 去使用」
+    adb_tap(CLAIM_TAP, "netage-use")
+    time.sleep(60)
+    screenshot("redeem-netage-use.png")
+    dump_page_text(script, "redeem-netage-use")
+    redeem_tail(script, finalize)
 
 
 def drive_login(script):
@@ -309,6 +335,14 @@ def drive_login(script):
         print("[shot] saved diagnostics/h5-final.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
+
+    if MODE == "claim_redeem":
+        print("[runner] continue to redeem", flush=True)
+        adb_tap(CLAIM_SUCCESS_VIEW_TAP, "claim-success-view")
+        time.sleep(60)
+        screenshot("redeem-coupon-center.png")
+        dump_page_text(script, "redeem-coupon-center")
+        redeem_tail(script, finalize=True)
 
     js(script, "document.title='DONE'")
     try:
