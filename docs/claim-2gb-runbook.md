@@ -130,7 +130,19 @@ curl --ssl-no-revoke -sS -X POST \
   2. 或对截图做 OCR/模板匹配，动态定位「立即领取」和「确认领取」按钮中心；
   3. 或逆向 H5 领取接口，直接用 `User-Token` 调接口（工作量最大）。
 
-## 9. 当前代码固化点
+## 9. 登录态保留与 refresh
+
+当前方案**不保留登录态，也没有 refresh 机制**：每次 workflow 都是全新 Redroid 容器 + 全新安装 APK，必须从登录短信码开始跑。领取安全验证码无法避免；登录码理论上可以省掉，但要额外做状态持久化。
+
+可选 hardening（按工作量）：
+
+1. **按号码持久化 H5 cookie**：登录成功后把 `CookieManager` 的 `User-Token`、相关 `dev.coc` cookie 导出；下次运行前通过 Frida `CookieManager.setCookie` 注入。用 `phone` 作为 cache key / secret 名做多号隔离。
+2. **持久化 App 数据**：保存 Redroid 里的 app data（MMKV / SharedPreferences / WebView cookie），下次启动前恢复。更完整但更重，且 token 放进 Actions cache 需注意权限。
+3. **refresh 接口**：逆向 H5 的 token 续期逻辑（如 `user/loginCheck` / `getToken`），在 token 失效时无短信刷新。工作量最大。
+
+注意：GitHub Actions cache 不是 secret；若要保存 `User-Token`，优先放 repo secrets 或加密后再存，按手机号分 key，避免串号。当前为稳定优先，不做持久化，接受每次两段验证码。
+
+## 10. 当前代码固化点
 
 - `scripts/hook_webview.js`：getter fake、CookieManager hook、UI 线程 JS RPC、WebView 实例收集。
 - `scripts/frida_webview_hook.py`：
