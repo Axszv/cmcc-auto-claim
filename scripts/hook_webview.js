@@ -98,25 +98,27 @@ Java.perform(function () {
         setTimeout(function () {
             Java.perform(function () {
                 try {
-                    var fields = Java.use('android.webkit.WebView').class.getDeclaredFields();
-                    var names = [];
-                    for (var k = 0; k < fields.length; k++) names.push(fields[k].getName());
-                    console.log('[bridge] WebView fields ' + names.join(','));
-                    var candidates = names.filter(function (n) { return /interface|js/i.test(n); });
-                    candidates.forEach(function (fn) {
-                        try {
-                            Java.choose('android.webkit.WebView', {
-                                onMatch: function (w) {
+                    var pf = Java.use('android.webkit.WebView').class.getDeclaredField('mProvider');
+                    pf.setAccessible(true);
+                    Java.choose('android.webkit.WebView', {
+                        onMatch: function (w) {
+                            try {
+                                var provider = pf.get(w);
+                                if (!provider) return;
+                                var fs = provider.getClass().getDeclaredFields();
+                                var names = [];
+                                for (var k = 0; k < fs.length; k++) names.push(fs[k].getName());
+                                console.log('[bridge] provider fields ' + names.join(','));
+                                names.filter(function (n) { return /interface|js/i.test(n); }).forEach(function (fn) {
                                     try {
-                                        var f = Java.use('android.webkit.WebView').class.getDeclaredField(fn);
+                                        var f = provider.getClass().getDeclaredField(fn);
                                         f.setAccessible(true);
-                                        var v = f.get(w);
-                                        console.log('[bridge] field ' + fn + ' => ' + String(v));
+                                        console.log('[bridge] provider field ' + fn + ' => ' + String(f.get(provider)));
                                     } catch (e) {}
-                                },
-                                onComplete: function () {}
-                            });
-                        } catch (e) {}
+                                });
+                            } catch (e) {}
+                        },
+                        onComplete: function () {}
                     });
                 } catch (e) {
                     console.log('[bridge] dump err ' + e);
