@@ -159,7 +159,20 @@ curl --ssl-no-revoke -sS -X POST \
 - `appsso2.js` 中有 `/i/v1/cust/initMessage` 初始化接口，AES key/iv 由常量数组拼接得到：`043AOQGK6ykklyZA`，请求体 `{data, channel:"12"}`，`data=AES(JSON.stringify({UID, sign, deviceInfo}), key, iv)`。
 - 下一步：hook `com.mc10086.cmcc.core.jssdk.privacy.user.YinSiUserInfo.getUserInfo()` 伪造 token，让 `appsso2` 初始化成功，再抓 `couponQry` / `couponRedeem` 的真实请求参数。
 
-## 12. 当前代码固化点
+## 12. 真机实际兑换记录（2026-12-19 16:05，136****1203）
+
+- 入口：`https://dx.10086.cn/A/aIU7Gw`，App 内 `CommonHtml5Activity`。
+- 卡券列表先上滑，把「2GB流量兑换券」滑到屏幕中上部，避开底部悬浮广告，否则「去使用」会被广告接管。
+- 真机 1080x2340 坐标：
+  - 2GB 券「去使用」：`(907, 995)`
+  - 弹窗「获取验证码」：键盘弹起后约 `(864, 1058)`
+  - 验证码输入框：`(432, 1923)`
+  - 弹窗「确定」：`(540, 2167)`
+- 流程：点 2GB 券「去使用」→ 弹窗「是否立即使用该优惠券？」→ 点「获取验证码」→ 短信 `106589666300` 下发 6 位码 → 填码 → 点「确定」。
+- 成功提示：「兑换中，卡券兑换中，预计24小时内到账」，随即 10086 到账短信确认「统一营销流量月包-2GB」立即生效。
+- 说明：真机只用于对照真实流程和取真实登录态，线上仍走 Actions；Redroid 已把卡券中心固定等 60s 改成轮询最多 300s，验证美国 IP 是否只是加载慢。
+
+## 13. 当前代码固化点
 
 - `scripts/hook_webview.js`：getter fake、CookieManager hook、UI 线程 JS RPC、WebView 实例收集。
 - `scripts/frida_webview_hook.py`：

@@ -181,7 +181,20 @@ def redeem_tail(script, finalize):
 def redeem_flow(script, finalize):
     # 已领取后，网龄页同一位置变成「2GB 流量月包券 本月已领取 / 去使用」
     adb_tap(CLAIM_TAP, "netage-use")
-    time.sleep(60)
+    # 美国 runner 访问卡券中心可能很慢：轮询到真实券内容出现，最多 300s
+    found = False
+    end = time.time() + 300
+    while time.time() < end:
+        txt = js_eval(script, "document.body.innerText") or ""
+        if "2GB" in txt or "流量兑换券" in txt or "可使用(" in txt and "{{totalNum" not in txt:
+            print("[wait] coupon page content detected", flush=True)
+            found = True
+            break
+        print("[wait] coupon page loading len", len(txt), flush=True)
+        time.sleep(15)
+    if not found:
+        print("[wait] coupon page timeout 300s", flush=True)
+    time.sleep(3)
     screenshot("redeem-netage-use.png")
     dump_page_text(script, "redeem-netage-use")
     redeem_tail(script, finalize)
