@@ -95,6 +95,33 @@ Java.perform(function () {
     }
 
     try {
+        setTimeout(function () {
+            Java.perform(function () {
+                try {
+                    var f = Java.use('android.webkit.WebView').class.getDeclaredField('mJavascriptInterfaces');
+                    f.setAccessible(true);
+                    Java.choose('android.webkit.WebView', {
+                        onMatch: function (w) {
+                            try {
+                                var m = f.get(w);
+                                if (!m) return;
+                                var it = m.entrySet().iterator();
+                                while (it.hasNext()) {
+                                    var e = it.next();
+                                    console.log('[bridge] ' + e.getKey() + ' ' + e.getValue().getClass().getName());
+                                }
+                            } catch (e) {}
+                        },
+                        onComplete: function () {}
+                    });
+                } catch (e) {
+                    console.log('[bridge] dump err ' + e);
+                }
+            });
+        }, 5000);
+    } catch (e) {}
+
+    try {
         var WVA = Java.use('android.webkit.WebView');
         WVA.addJavascriptInterface.overloads.forEach(function (ov) {
             ov.implementation = function () {
