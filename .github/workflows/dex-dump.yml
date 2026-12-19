@@ -1,8 +1,8 @@
 name: cmcc-dex-dump
 
-# 在 ARM runner 的 root Redroid 里用 Frida dump 中国移动 App 内存中的 dex。
-# 目的：拿到加固壳隐藏的真实 dex，静态分析 getBigNetToken / x-token 的加密实现。
-# 不登录、不发短信、不点领取，不消耗任何手机号机会。
+# 在 ARM runner 的 root Redroid 里跑中国移动 App 的 H5 自动化。
+# 目的：在 App WebView 内完成 ageFeedbackV2Yk 页面登录并领取 2GB 流量月包券。
+# 依赖：Frida 17 + 系统 WebView JS RPC + ADB 坐标点击 + SmsForwarder 短信转发。
 
 on:
   workflow_dispatch:

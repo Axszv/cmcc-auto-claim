@@ -1,0 +1,126 @@
+# 网龄成长计划 2GB 领取 Runbook
+
+记录 2026-12-19 09:34 成功领取 136****8743 的 2GB 流量月包券的完整方案、失败原因与复现步骤。
+
+## 1. 最终成功方案
+
+**GitHub Actions（ARM runner）+ root Redroid 模拟器 + Frida 17 attach 中国移动 App + 系统 WebView JS RPC + ADB 坐标点击 + SmsForwarder 短信转发。**
+
+一句话：不在 PC 浏览器里模拟 App，而是把真实 App 跑在 Root 模拟器里，用 Frida 让 H5 认为 App 已登录，再在 App 的 WebView 环境里完成两段短信验证，并用截图坐标点击领取按钮。
+
+关键实参：
+
+| 项 | 值 |
+| --- | --- |
+| H5 URL | `https://dev.coc.10086.cn/coc/web6/ageFeedbackV2Yk/?pageId=1942831183737307136&channelId=P00000128720` |
+| 手机号 | `13681128743`（家人号） |
+| 工作流 | `.github/workflows/dex-dump.yml` |
+| Frida 脚本 | `scripts/hook_webview.js` |
+| Runner 脚本 | `scripts/frida_webview_hook.py` |
+| 短信转发 | SmsForwarder → `https://sms.axs.dpdns.org/latest?token=TOKEN` |
+| 坐标基准 | 1080×2280 |
+
+## 2. 触发方式
+
+```bash
+TOKEN=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill 2>/dev/null | sed -n 's/^password=//p')
+RELAY=$(cat tools/relay-token.txt)
+PAYLOAD=$(python -c "import json,sys;print(json.dumps({'ref':'main','inputs':{'relay_token':sys.argv[1]}}))" "$RELAY")
+curl --ssl-no-revoke -sS -X POST \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Accept: application/vnd.github+json" \
+  https://api.github.com/repos/Axszv/cmcc-auto-claim/actions/workflows/dex-dump.yml/dispatches \
+  -d "$PAYLOAD"
+```
+
+- `relay_token` 通过 `workflow_dispatch` 输入传入，**不提交进仓库**。
+- Windows 本地 curl 需加 `--ssl-no-revoke`，否则可能报 `CRYPT_E_NO_REVOCATION_CHECK`。
+- 等待完成后下载 workflow artifact，重点看 `diagnostics/frida-webview-hook.log`、`diagnostics/h5-final.png`。
+
+## 3. 端到端步骤
+
+1. **ARM runner 启动 root Redroid**，adb connect，关闭 richpush / CMIoT / 小米推送等会 native crash 的组件。
+2. **安装最新中国移动 APK**，启动 `StartPageActivity`。
+3. Frida server 17 启动，attatch 到主进程：
+   - hook `LoginDataBridge` / `LoginDataImp` 的 `isLoginState`、`getCookie`、`getPhoneNumber` 等 getter，让 H5 认为 App 已登录；
+   - hook `CookieManager` 记录 cookie 行为；
+   - 通过 `StartPageActivity.startHomeActivity()` 和显式 Intent 打开 `CommonHtml5Activity`，URL 为上面的 `ageFeedbackV2Yk`。
+4. **捕获 WebView**：`Java.choose('android.webkit.WebView')` 保存实例；JS 通过 `Handler(Looper.getMainLooper()).post()` 在 UI 线程执行，`ValueCallback` 回传结果。
+5. **H5 登录**：
+   - 页面显示 `noLogin.png` → JS click 打开发短信登录弹窗；
+   - 用原生 `HTMLInputElement.prototype.value.setter` + `input/change` 事件写入手机号，触发 Vue `v-model`；
+   - 点击 `.sfx` 获取验证码；
+   - runner 从 SmsForwarder relay 用 `ts > baseline` 取新验证码；
+   - 写入 `.c-input`，点击 `.login-btn`；
+   - 成功后 cookie 里出现 `User-Token=...`，页面显示 `136****8743`。
+6. **领取 2GB**：
+   - 截图确认成长礼第一项是「2GB 流量月包券 / 立即领取」；
+   - ADB 点击 `(849,1630)`；
+   - 弹出「安全验证」 dialog，点「获取验证码」 `(719,1372)`；
+   - 从 relay 取第二段验证码；
+   - 点输入框 `(389,1372)` → `input text CODE` → `keyevent 4` 收键盘 → 点「确认领取」 `(540,1577)`。
+7. **验证**：最终截图出现「恭喜获得 2GB 流量月包券」，提示 24 小时内到账，去中国移动 APP 卡券中心兑换。
+
+成功日志标志：
+
+```
+[login] sms <第一段验证码>
+[claim2] sms <第二段验证码>
+[claim2] tapped 确认领取
+[page final] ... 2 GB ...
+```
+
+## 4. 为什么 PC 浏览器方案都不成功
+
+| 方案 | 失败原因 |
+| --- | --- |
+| Playwright / python 直接打开 `ageFeedbackV2` | 页面本身不是带 2GB 的成长礼版本；该 URL 只有成长礼抽奖、生日礼、惊喜礼、福利日，无直接领取按钮 |
+| Playwright/Camoufox 打开 `ageFeedbackV2Yk` | H5 依赖 App 原生 JS Bridge（`leadeon.getYDRZToken`、`checkUID`、`getUserInfo`）和 App 登录态；PC 浏览器没有这些接口，拿不到有效 `User-Token` |
+| 反检测 Camoufox | 只解决浏览器指纹，不解决**原生 bridge 缺失**和 App 会话缺失；H5 风控要的是 App 环境，不只是 UA/canvas 指纹 |
+| 复用旧 `User-Token` / 手动塞 cookie | token 与登录会话/设备上下文绑定，过期或被风控后返回业务错误码（此前 code 10） |
+| 只 hook `getCookie` 注入 JSESSIONID | 页面实际需要的是 `User-Token`（登录结果）和原生 bridge；单纯伪造 cookie 不能完成领取 |
+| JS 直接点「领取」 | 按钮文案是「立即领取」，且当时读到的是错误的隐藏 WebView DOM；JS 选择器全部 miss |
+
+核心结论：**这是 App WebView 内的活动，不是普通 H5 页面**。必须在 App 环境里跑，浏览器指纹再像也没用。
+
+## 5. 试错与排查路径
+
+1. 先怀疑验证码/登录：打通 SmsForwarder relay、修 403、修 token 传递；确认登录码能收到。
+2. 再怀疑页面 URL：对比 `ageFeedbackV2`（pageId `1879720710683729920`）与本地脚本里的 `ageFeedbackV2Yk`（pageId `1942831183737307136`），换成后者才看到 2GB 卡片。
+3. 再怀疑 DOM 选择：`innerText` 看不到图片 alt、`img[alt=2GB]` 不存在、按钮文案是「立即领取」；导出截图后才发现真实控件和坐标。
+4. 再怀疑 WebView：Frida 捕获到的系统 WebView 是隐藏实例，截图里的页面在 X5 WebView；JS 读到的 DOM 与屏幕不一致，最终改为 ADB 坐标点击。
+5. 再怀疑稳定性：Frida 16 hook `WebView.loadUrl` 导致 native crash；pushservice 反复崩溃；禁用推送组件、升级 Frida 17、改用 `Java.choose` 后才稳定。
+6. 再怀疑线程：WebView 方法只能在主线程调用，RPC 线程直接调会抛 `RuntimeException`；改 `Handler(mainLooper).post()`。
+7. 最后怀疑外部限流：服务端明确返回「获取短信验证码失败，请稍后再试！」，确认是 10086 日限，隔天恢复。
+
+## 6. 注意事项
+
+- **短信限流**：同一号码短时间多次发码会被 10086 拒绝，表现为 relay 无新短信 + H5 弹「获取短信验证码失败」。不要连续重试，等次日。
+- **SmsForwarder 自启动**：小米安全中心省电优化会禁掉自启动；不发码时先确认 relay 里有没有新短信，别先改脚本。
+- **relay token**：只能走 `workflow_dispatch` 输入或环境变量，不能进 git；GitHub runner 访问 relay 需浏览器 UA，否则 403。
+- **坐标会随分辨率/版本变化**：`CLAIM_TAP` 等坐标按 1080×2280 标定；换设备或 App 版本后必须重新截图标定。
+- **键盘遮挡**：输入验证码后必须 `keyevent 4` 收键盘，否则「确认领取」被键盘挡住。
+- **两段短信**：登录码和领取安全码是两次独立请求，baseline 要在各自点「获取验证码」前重新取。
+- **不要把 debug 日志里的手机号/token/cookie 外传**；日志只用于本地排障。
+- **验证标准必须是截图**：不能只看 HTTP 200 或日志 posted；必须看到「恭喜获得 2GB 流量月包券」。
+
+## 7. 失败处理速查
+
+| 现象 | 先看哪里 | 处理 |
+| --- | --- | --- |
+| relay 403 | runner 请求头 / token | 加浏览器 UA/Accept/Referer；确认 token 通过 dispatch 输入传入 |
+| relay 无新短信 | H5 弹窗文本 | 若显示「获取短信验证码失败」= 10086 限流，等次日 |
+| `[claim] adb tap` 后无反应 | `h5-after2GB.png` | 重新截图标定按钮坐标 |
+| JS `not-found` | 是否读错 WebView | 不要用 JS 点领取，直接用 ADB 坐标 |
+| 最终无「恭喜获得」 | `h5-final.png` | 检查是否收键盘、第二段码是否输入、确认按钮是否点到 |
+| App 启动即崩 | pushservice / Frida 版本 | 禁用推送组件；用 Frida 17；不要 hook `WebView.loadUrl` |
+
+## 8. 当前代码固化点
+
+- `scripts/hook_webview.js`：getter fake、CookieManager hook、UI 线程 JS RPC、WebView 实例收集。
+- `scripts/frida_webview_hook.py`：
+  - `CLAIM_TAP`、`VERIFY_GET_CODE_TAP`、`VERIFY_INPUT_TAP`、`VERIFY_CONFIRM_TAP` 为标定常量；
+  - `relay_latest()` 用浏览器 UA 取短信；
+  - `drive_login()` 完成登录 + 两段验证码领取；
+  - 自动导出 `h5-loggedin.png`、`h5-after2GB.png`、`h5-final.png`。
+- `.github/workflows/dex-dump.yml`：ARM runner、Redroid、Frida 17、禁用推送服务、`relay_token` 输入、280s 超时。

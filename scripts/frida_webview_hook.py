@@ -14,6 +14,12 @@ import frida
 
 PKG = "com.greenpoint.android.mc10086.activity"
 PHONE = "13681128743"
+# ADB 点击坐标按 1080x2280 截图标定；H5 实际渲染在 X5 WebView，JS 选择器不稳定，UI 点击用坐标。
+SCREEN = (1080, 2280)
+CLAIM_TAP = (849, 1630)              # 成长礼第一项「立即领取」
+VERIFY_GET_CODE_TAP = (719, 1372)    # 安全验证弹窗「获取验证码」
+VERIFY_INPUT_TAP = (389, 1372)       # 安全验证弹窗验证码输入框
+VERIFY_CONFIRM_TAP = (540, 1577)     # 安全验证弹窗「确认领取」（需先收键盘）
 SCRIPT_PATH = pathlib.Path("scripts/hook_webview.bundle.js")
 if not SCRIPT_PATH.exists():
     SCRIPT_PATH = pathlib.Path("scripts/hook_webview.js")
@@ -192,8 +198,8 @@ def drive_login(script):
     except Exception as e:
         print("[shot] err", e, flush=True)
     print("[claim] html片段", js_eval(script, "(function(){var h=document.body.innerHTML;var i=h.indexOf('立即领取');return i+'|'+(i>=0?h.slice(i-300,i+300):'none')})()"), flush=True)
-    print("[claim] adb tap 立即领取 849 1630", flush=True)
-    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "849", "1630"], timeout=20, check=False)
+    print("[claim] adb tap 立即领取", CLAIM_TAP, flush=True)
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(CLAIM_TAP[0]), str(CLAIM_TAP[1])], timeout=20, check=False)
     time.sleep(4)
     dump_page_text(script, "after立即领取")
     try:
@@ -203,7 +209,7 @@ def drive_login(script):
         print("[shot] err", e, flush=True)
     base2 = int(relay_latest().get("ts") or 0)
     print("[claim2] baseline", base2, flush=True)
-    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "719", "1372"], timeout=20, check=False)
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_GET_CODE_TAP[0]), str(VERIFY_GET_CODE_TAP[1])], timeout=20, check=False)
     print("[claim2] tapped 获取验证码", flush=True)
 
     code2 = None
@@ -220,12 +226,12 @@ def drive_login(script):
     if not code2:
         print("[claim2] NO CODE", flush=True)
     else:
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "389", "1372"], timeout=20, check=False)
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_INPUT_TAP[0]), str(VERIFY_INPUT_TAP[1])], timeout=20, check=False)
         subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code2], timeout=20, check=False)
         time.sleep(1)
         subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
         time.sleep(1)
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "540", "1577"], timeout=20, check=False)
+        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_CONFIRM_TAP[0]), str(VERIFY_CONFIRM_TAP[1])], timeout=20, check=False)
         print("[claim2] tapped 确认领取", flush=True)
     time.sleep(10)
     dump_page_text(script, "final")
