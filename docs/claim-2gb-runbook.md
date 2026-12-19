@@ -115,7 +115,22 @@ curl --ssl-no-revoke -sS -X POST \
 | 最终无「恭喜获得」 | `h5-final.png` | 检查是否收键盘、第二段码是否输入、确认按钮是否点到 |
 | App 启动即崩 | pushservice / Frida 版本 | 禁用推送组件；用 Frida 17；不要 hook `WebView.loadUrl` |
 
-## 8. 当前代码固化点
+## 8. 换号复用与坐标风险
+
+- 当前方案**不依赖真机 ADB 抓 `JSESSIONID` / `refreshSession`**。真机只负责通过 SmsForwarder 转发短信；`hook_webview.js` 里的 `COOKIE` 常量只是伪造给原生 bridge 的旧值，不是登录凭证。真正生效的是 H5 登录后下发的 `User-Token`。
+- 换号要做的事：
+  1. 改 `scripts/hook_webview.js` 和 `scripts/frida_webview_hook.py` 里的 `PHONE`；
+  2. 确认该号活动页的 `pageId` / `channelId`，必要时改 `CommonHtml5Activity` 的 URL；
+  3. 该号手机上的 SmsForwarder 要转发到同一 relay（或换对应 token）；
+  4. 确认该号未领取、网龄符合、没有被 10086 发码限流；
+  5. 跑完后看 `h5-final.png` 是否出现「恭喜获得」。
+- 坐标点击是当前的稳定方案，但不是唯一方案。之所以没用 JS 点击：可见页面在 X5 WebView，Frida 捕获的是另一个系统 WebView；X5 的 `evaluateJavascript` 回调接口类型不同，UI dump 又读不到 WebView 文本。
+- 后续页面若改版导致坐标变化， hardening 路径：
+  1. 给 X5 WebView 注册 `com.tencent.smtt.sdk.ValueCallback` 并 hook `evaluateJavascript`，用 DOM 选择器点击；
+  2. 或对截图做 OCR/模板匹配，动态定位「立即领取」和「确认领取」按钮中心；
+  3. 或逆向 H5 领取接口，直接用 `User-Token` 调接口（工作量最大）。
+
+## 9. 当前代码固化点
 
 - `scripts/hook_webview.js`：getter fake、CookieManager hook、UI 线程 JS RPC、WebView 实例收集。
 - `scripts/frida_webview_hook.py`：
