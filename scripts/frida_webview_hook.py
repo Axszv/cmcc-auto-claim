@@ -52,7 +52,8 @@ RELAY_TOKEN = os.environ.get("RELAY_TOKEN") or (
 )
 if not RELAY_TOKEN:
     raise SystemExit("RELAY_TOKEN missing")
-print("[relay] token prefix", RELAY_TOKEN[:8], flush=True)
+RELAY_ACCOUNT = os.environ.get("RELAY_ACCOUNT", "")
+print("[relay] token prefix", RELAY_TOKEN[:8], "account", RELAY_ACCOUNT, flush=True)
 
 
 def on_message(message, data):
@@ -64,7 +65,10 @@ def on_message(message, data):
 
 def relay_latest():
     try:
-        url = "https://sms.axs.dpdns.org/latest?" + urllib.parse.urlencode({"token": RELAY_TOKEN})
+        params = {"token": RELAY_TOKEN}
+        if RELAY_ACCOUNT:
+            params["account"] = RELAY_ACCOUNT
+        url = "https://sms.axs.dpdns.org/latest?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers={
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
             "Accept": "application/json,text/plain,*/*",

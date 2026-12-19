@@ -23,6 +23,10 @@ on:
         description: "Target phone number"
         required: false
         default: "13681128743"
+      relay_account:
+        description: "SMS relay account name for separate inbox"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -161,6 +165,7 @@ jobs:
           MODE: ${{ github.event.inputs.mode }}
           SMS_CODES: ${{ github.event.inputs.sms_codes }}
           PHONE: ${{ github.event.inputs.phone }}
+          RELAY_ACCOUNT: ${{ github.event.inputs.relay_account }}
         run: |
           set -euxo pipefail
           PID="$(head -1 diagnostics/app_pid.txt | awk '{print $1}' | tr -d '\r')"
