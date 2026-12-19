@@ -209,24 +209,39 @@ def post_cbc(path: str, params: dict) -> dict:
 
 
 def query_coupons(phone: str) -> list[dict]:
+    # APP「可使用」tab 的 choseStatus 默认值就是 "1,8,9,21"（见 stc-coupon.js）。
+    # 传空 status 会把「卡券历史」里的过期券一起返回，本地曾因此看到 14 张而 APP 只有 8 张。
+    status = env("COUPON_STATUS", "1,8,9,21")
+    if env("INCLUDE_ALL_STATUS"):
+        status = ""
     params = {
         "loginNo": phone,
         "loginType": "0",
         "channelId": "0003",
         "provCode": "100",
         "busiType": "",
-        "status": "",
+        "status": status,
         "sortType": "2",
         "qryType": "",
         "page": "1",
         "pcardPasswd": "",
     }
+    print(f"[query] status filter={status or '(all)'}", flush=True)
     result = post_gcm(f"v1/cust/pcardAndGiftQry/{user_id(phone)}", params)
     if str(result.get("retCode")) != "000000":
         raise RuntimeError(f"query failed: {result}")
     items = []
+    usable = {"1", "8", "9", "21"}
+    now = time.strftime("%Y%m%d%H%M%S")
     for group in (result.get("data") or {}).get("busiData", []) or []:
-        items.extend(group.get("batchInfo", []) or [])
+        for coupon in group.get("batchInfo", []) or []:
+            # 双保险：即使服务端没按 status 过滤，也丢掉过期/历史券。
+            if status and str(coupon.get("couponStatus") or "") not in usable:
+                continue
+            expire = str(coupon.get("expireTime") or "")
+            if status and expire and expire < now:
+                continue
+            items.append(coupon)
     return items
 
 

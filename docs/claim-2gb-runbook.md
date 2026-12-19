@@ -194,4 +194,6 @@ curl --ssl-no-revoke -sS -X POST \
 - 短信：SmsForwarder → `https://sms.axs.dpdns.org/latest`，按 baseline `ts` 取新码；线上 token 存 repo secret `RELAY_TOKEN`。
 - 脚本：`tools/coupon_api.py` 支持 `query` / `redeem`，`DRY_RUN=1` 只打印参数不实际发码或兑换；`tools/capture_redeem_requests.py` 用同源页面原生模块拦截请求，不产生真实短信。
 - 工作流：`.github/workflows/coupon-direct-api.yml`，手动触发，参数 `phone/target_name/relay_account/sms_codes/channel/dry_run`，运行 `python tools/coupon_api.py redeem` 并上传日志。2GB 券标注「限客户端内兑换」，所以 `channel` 默认用 `11`（中国移动 App 渠道），与真机成功流程一致。
-- 当前账号的 2GB 券已在真机兑换成功，所以查询接口返回的是剩余 14 张券；再次运行前需要有未兑换的 2GB 券。脚本按 `busiType=ll01 && pCardType=001` 或名称关键字定位，找不到时直接退出并列出当前券名，避免误兑换其他券。
+- 查询必须带 `status="1,8,9,21"`，与 APP「可使用」tab 的 `choseStatus` 默认值一致。早期脚本传空 `status`，把 6 张 `couponStatus=4/10` 的过期历史券也算进去，才出现「API 14 张 / APP 8 张」的差异；修正后本地查询也返回 8 张，与 APP 一致。
+- 当前账号的 2GB 券已在真机兑换成功：真机当时显示「可使用(9)」= 现有 8 张 + 那张 2GB 券。再次运行前需要有未兑换的 2GB 券。脚本按 `busiType=ll01 && pCardType=001` 或名称关键字定位，找不到时直接退出并列出当前券名，避免误兑换其他券。
+- 调试时可设 `INCLUDE_ALL_STATUS=1` 看全部历史券，但正常 `redeem` 流程不要用。
