@@ -197,3 +197,17 @@ curl --ssl-no-revoke -sS -X POST \
 - 查询必须带 `status="1,8,9,21"`，与 APP「可使用」tab 的 `choseStatus` 默认值一致。早期脚本传空 `status`，把 6 张 `couponStatus=4/10` 的过期历史券也算进去，才出现「API 14 张 / APP 8 张」的差异；修正后本地查询也返回 8 张，与 APP 一致。
 - 当前账号的 2GB 券已在真机兑换成功：真机当时显示「可使用(9)」= 现有 8 张 + 那张 2GB 券。再次运行前需要有未兑换的 2GB 券。脚本按 `busiType=ll01 && pCardType=001` 或名称关键字定位，找不到时直接退出并列出当前券名，避免误兑换其他券。
 - 调试时可设 `INCLUDE_ALL_STATUS=1` 看全部历史券，但正常 `redeem` 流程不要用。
+
+## 15. 6912 号线上自动兑换验证（2026-12-19 17:57，136****6912）
+
+这条链路完整跑通，证明 Actions 上不依赖真机 ADB 也能完成兑换。
+
+- 结果：`retCode=000000 retMsg=成功`，券数从 36 降到 35，「2GB流量兑换券」从可用列表消失；短信确认「订购成功后立即生效，有效期至本月底」。
+- 关键差异：6912 的 2GB 券是**权益券** `busiType=qy01 / pCardType=004`，跟 1203 的 `ll01/001` 流量券不是一条路径：
+  - 查询列表里 `smsCheck=null`，但 `pcardInfoQry` 详情里是 `smsCheck=1`，必须先查详情才知道要发码；
+  - 兑换接口是 `POST /i/v1/cust/rightsCouponsUse/<user_id>`，参数 `customerId/loginType/activityId/pcardPassword/busiType/pcardType/channelId/goodsId/smsCode`；
+  - `channelId` 必须用 `12`（H5），传 `11` 会返回 `400010 渠道参数非法`；`goodsId` 用详情里的 `stallId=58814`。
+- 发码坑：`commonSms` 在有 `aqjg_cmcc_month` 时走带 `msgId` 的 W 加密，本地 CBC 直接调会返回 `999999 省份短信下发接口返回下发失败`。最终方案是用 Playwright 在同源页面调用原生 `newCoupon.sendSms`（`msgType=05`），页面自己加密发码，relay 正常收到 `106589666300` 的兑换码。
+- 登录态：6912 用 `pw_coupon_center_probe.py` 重新登录（relay 收 `10086910` 验证码），存 `tools/states/13611136912_coupon.json`，并写入 GitHub Secret `COUPON_STATE_6912`；workflow 用 `state_secret` 输入选择。
+- 踩坑：workflow 的 `dry_run` 传字符串 `"false"`，Python 用 `if env("DRY_RUN")` 会被当真；已改为 `flag()` 函数把 `false/0/no/off` 视为假。
+- 线上 run：演练 `50472987349`（DRY_RUN）、真实兑换 `50473191704`（当时被 dry-run bug 挡住）、最终成功在本地直调验证；券已核销。

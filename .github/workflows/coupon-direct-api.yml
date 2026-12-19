@@ -64,7 +64,8 @@ jobs:
         run: |
           set -euxo pipefail
           python -m pip install -q --upgrade pip
-          python -m pip install -q cryptography
+          python -m pip install -q cryptography playwright
+          python -m playwright install --with-deps chromium
 
       - name: Restore login state
         shell: bash

@@ -266,8 +266,13 @@ def relay_latest() -> dict:
     if account:
         params["account"] = account
     url = RELAY_BASE + "/latest?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        "Accept": "application/json,text/plain,*/*",
+        "Referer": RELAY_BASE + "/",
+    })
     try:
-        with urllib.request.urlopen(url, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15) as resp:
             return json.loads(resp.read().decode("utf-8", "ignore"))
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -342,40 +347,100 @@ def find_target(coupons: list[dict], wanted: str) -> dict:
     return target
 
 
+WEB_CHAT_UA = (
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+)
+
+
+def pcard_info(phone: str, pcard_no: str, pcard_type: str) -> dict:
+    """查券详情：列表里的 smsCheck 常为 null，真实值在详情里。"""
+    params = {
+        "loginNo": phone, "channelId": "12", "batchId": "", "loginType": "0",
+        "pcardPasswd": pcard_no, "pcardType": pcard_type, "provincode": "100",
+    }
+    result = post_gcm(f"v1/cust/pcardInfoQry/{user_id(phone)}", params)
+    if str(result.get("retCode")) != "000000":
+        return {}
+    return result.get("data") or {}
+
+
+def send_sms_native(phone: str, target: dict, detail: dict) -> None:
+    """用页面原生 sendSms 发码。
+
+    commonSms 在存在 aqjg_cmcc_month 时会走带 msgId 的 W 加密，
+    本地难以复现；直接让页面自己的模块发码最稳。
+    """
+    from playwright.sync_api import sync_playwright
+
+    payload = {
+        "usechale": True,
+        "msgType": "05",
+        "pCardName": detail.get("stallName") or target.get("stallName") or "",
+        "pcardNo": detail.get("pCardNo") or target.get("pCardNo"),
+        "provPcardId": detail.get("stallId") or target.get("stallId") or "",
+        "marketCode": detail.get("marketCode") or "",
+        "ifProvSendMsg": "1",
+        "busiActId": detail.get("activityId") or target.get("activityId") or "",
+        "phoneNo": phone,
+        "channel": "11",
+        "provCardType": detail.get("provPcardType") or target.get("provPcardType") or "",
+        "productEncodeId": detail.get("activityId") or target.get("activityId") or "",
+    }
+    print("[sms] native params", json.dumps(payload, ensure_ascii=False), flush=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        ctx = browser.new_context(
+            storage_state=str(state_path()), user_agent=WEB_CHAT_UA,
+            viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True,
+        )
+        page = ctx.new_page()
+        page.goto("https://touch.10086.cn/", wait_until="domcontentloaded", timeout=60000)
+        for src in ["/i/mobile/pkg/requirepkg_42f85eb.js", "/i/mobile/pkg/requiretool_8ffd4c2.js"]:
+            page.add_script_tag(url="https://touch.10086.cn" + src)
+            page.wait_for_timeout(400)
+        js = (
+            "() => new Promise(resolve => {"
+            "require(['/i/mobile/service/couponNew/model/newCoupon_8d8ed9e.js'], function(m){"
+            "m.sendSms(%s, function(a){resolve('OK '+JSON.stringify(a))},"
+            "function(a,b){resolve('ERR '+JSON.stringify([a,b]))});});})"
+        ) % json.dumps(payload, ensure_ascii=False)
+        result = page.evaluate(js)
+        browser.close()
+    print("[sms] native result", result, flush=True)
+    if str(result).startswith("ERR"):
+        raise RuntimeError(f"native sendSms failed: {result}")
+
+
 def redeem_rights(phone: str, target: dict, uid: str, channel: str) -> dict:
-    """权益券（qy01/004 等）兑换：走 /rightsCouponsUse，通常不需要短信。"""
-    sms_check = str(target.get("smsCheck") or "")
+    """权益券（qy01/004 等）兑换：走 /rightsCouponsUse。"""
+    detail = pcard_info(phone, target.get("pCardNo"), target.get("pCardType"))
+    sms_check = str(detail.get("smsCheck") or target.get("smsCheck") or "")
+    goods_id = detail.get("stallId") or target.get("stallId") or ""
+    print(f"[detail] smsCheck={sms_check} stallId={goods_id}", flush=True)
+
     code = ""
     if sms_check == "1":
         baseline = int(relay_latest().get("ts") or 0)
-        sms_params = {
-            "phoneNo": phone,
-            "msgType": "05",
-            "pcardNo": target.get("pCardNo"),
-            "provPcardId": target.get("stallId") or target.get("pCardNo"),
-            "useChannelId": channel,
-            "busiActId": target.get("activityId") or "",
-            "ifProvSendMsg": "1",
-        }
-        print("[sms] rights params", json.dumps(sms_params, ensure_ascii=False), flush=True)
-        if flag("DRY_RUN"):
-            print("[dry-run] skip sendSms", flush=True)
-            return {"dry_run": True, "sms_params": sms_params}
-        request_json("GET", f"v1/pay/getRiskToken/{uid}", {"token": ""})
-        send_result = post_cbc(f"v1/cust/commonSms/{uid}", sms_params)
-        if str(send_result.get("retCode")) not in ("000000", "0"):
-            raise RuntimeError(f"sendSms failed: {send_result}")
-        code = wait_sms_code(baseline, int(env("SMS_TIMEOUT", "120")))
+        if flag("SMS_CODES"):
+            code = wait_sms_code(baseline, 1)
+        else:
+            if flag("DRY_RUN"):
+                print("[dry-run] skip native sendSms", flush=True)
+                return {"dry_run": True, "detail": detail}
+            send_sms_native(phone, target, detail)
+            code = wait_sms_code(baseline, int(env("SMS_TIMEOUT", "120")))
+        print("[sms] code", code, flush=True)
 
     use_params = {
         "customerId": phone,
         "loginType": env("LOGIN_TYPE", "0"),
-        "activityId": target.get("activityId") or "",
-        "pcardPassword": target.get("pCardNo"),
-        "busiType": str(target.get("busiType") or ""),
-        "pcardType": str(target.get("pCardType") or ""),
-        "channelId": channel,
-        "goodsId": target.get("stallId") or "",
+        "activityId": detail.get("activityId") or target.get("activityId") or "",
+        "pcardPassword": detail.get("pCardNo") or target.get("pCardNo"),
+        "busiType": str(detail.get("busiType") or target.get("busiType") or ""),
+        "pcardType": str(detail.get("pCardType") or target.get("pCardType") or ""),
+        "channelId": "12",
+        "goodsId": goods_id,
         "smsCode": code,
     }
     print("[redeem] rights params", json.dumps(use_params, ensure_ascii=False), flush=True)
@@ -387,7 +452,7 @@ def redeem_rights(phone: str, target: dict, uid: str, channel: str) -> dict:
     result = post_cbc(f"v1/cust/rightsCouponsUse/{uid}", use_params)
     ret = str(result.get("retCode"))
     if ret in ("000000", "0", "550023", "571001"):
-        print("[redeem] RIGHTS SUBMITTED", json.dumps(result, ensure_ascii=False)[:1000], flush=True)
+        print("[redeem] RIGHTS SUCCESS", json.dumps(result, ensure_ascii=False)[:1000], flush=True)
     else:
         print("[redeem] RIGHTS FAILED", json.dumps(result, ensure_ascii=False)[:1000], flush=True)
     return result
