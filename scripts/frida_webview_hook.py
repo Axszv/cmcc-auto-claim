@@ -364,11 +364,18 @@ def main():
         pid = device.spawn([PKG])
         print("[runner] spawn pid", pid, flush=True)
         session = device.attach(pid)
-        script = session.create_script(SCRIPT)
+        bridge_src = pathlib.Path("scripts/bridge_hook.js").read_text(encoding="utf-8")
+        script = session.create_script(bridge_src)
         script.on("message", on_message)
         script.load()
-        print("[runner] script loaded, resume", flush=True)
+        print("[runner] bridge hook loaded, resume", flush=True)
         device.resume(pid)
+        time.sleep(30)
+        try:
+            session.detach()
+        except Exception:
+            pass
+        return
     else:
         pid = int(sys.argv[1]) if len(sys.argv) > 1 else device.get_process(PKG).pid
         print("[runner] attach pid", pid, flush=True)
