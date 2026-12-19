@@ -95,6 +95,21 @@ Java.perform(function () {
     }
 
     try {
+        var WVA = Java.use('android.webkit.WebView');
+        WVA.addJavascriptInterface.overloads.forEach(function (ov) {
+            ov.implementation = function () {
+                try {
+                    console.log('[hook] addJavascriptInterface ' + arguments[0] + ' ' + arguments[1].getClass().getName());
+                } catch (e) {}
+                return ov.call(this, ...arguments);
+            };
+        });
+        console.log('[hook] addJavascriptInterface hooked');
+    } catch (e) {
+        console.log('[hook] addJavascriptInterface err ' + e);
+    }
+
+    try {
         var YIMP = Java.use('com.mc10086.cmcc.core.jssdk.privacy.YinSiImp');
         YIMP.getUserInfo.overloads.forEach(function (ov) {
             ov.implementation = function (s) {
