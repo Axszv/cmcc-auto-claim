@@ -364,7 +364,10 @@ def main():
         pid = device.spawn([PKG])
         print("[runner] spawn pid", pid, flush=True)
         session = device.attach(pid)
-        bridge_src = pathlib.Path("scripts/bridge_hook.js").read_text(encoding="utf-8")
+        bridge_path = pathlib.Path("scripts/bridge_hook.bundle.js")
+        if not bridge_path.exists():
+            bridge_path = pathlib.Path("scripts/bridge_hook.js")
+        bridge_src = bridge_path.read_text(encoding="utf-8")
         script = session.create_script(bridge_src)
         script.on("message", on_message)
         script.load()
