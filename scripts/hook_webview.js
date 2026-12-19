@@ -95,6 +95,19 @@ Java.perform(function () {
     }
 
     try {
+        var YIMP = Java.use('com.mc10086.cmcc.core.jssdk.privacy.YinSiImp');
+        YIMP.getUserInfo.overloads.forEach(function (ov) {
+            ov.implementation = function (s) {
+                console.log('[hook] YinSiImp.getUserInfo ' + String(s).slice(0, 300));
+                return ov.call(this, s);
+            };
+        });
+        console.log('[hook] YinSiImp hooked');
+    } catch (e) {
+        console.log('[hook] YinSiImp err ' + e);
+    }
+
+    try {
         var UI = Java.use('com.mc10086.cmcc.core.jssdk.privacy.user.YinSiUserInfo');
         UI.getUserInfo.overloads.forEach(function (ov) {
             ov.implementation = function () {
