@@ -20,6 +20,15 @@ CLAIM_TAP = (849, 1630)              # 成长礼第一项「立即领取」
 VERIFY_GET_CODE_TAP = (719, 1372)    # 安全验证弹窗「获取验证码」
 VERIFY_INPUT_TAP = (389, 1372)       # 安全验证弹窗验证码输入框
 VERIFY_CONFIRM_TAP = (540, 1577)     # 安全验证弹窗「确认领取」（需先收键盘）
+MODE = os.environ.get("MODE", "claim")
+# 兑换路径坐标按用户手机 1080x2340 截图换算到 Redroid 1080x2280
+REDEEM_V4_TAP = (875, 475)           # 网龄页右上角 V4 等级徽章
+REDEEM_PRIZE_VIEW_TAP = (827, 1167)  # 我的奖品弹窗第一条「去查看」
+REDEEM_COUPON_USE_TAP = (886, 1193)  # 我的卡券 2GB 兑换券「去使用」
+REDEEM_DETAIL_USE_TAP = (540, 2121)  # 卡券详情底部「去使用」
+REDEEM_GET_CODE_TAP = (842, 1948)    # 兑换验证弹窗「获取验证码」
+REDEEM_INPUT_TAP = (475, 1948)       # 兑换验证弹窗验证码输入框
+REDEEM_CONFIRM_TAP = (540, 2105)     # 兑换验证弹窗「确定」
 SCRIPT_PATH = pathlib.Path("scripts/hook_webview.bundle.js")
 if not SCRIPT_PATH.exists():
     SCRIPT_PATH = pathlib.Path("scripts/hook_webview.js")
@@ -79,6 +88,61 @@ def js_eval(script, code):
 def dump_page_text(script, tag):
     r = js_eval(script, "document.body.innerText.slice(0,1200)+'||BTNS:'+JSON.stringify(Array.from(document.querySelectorAll('button,div,span,a')).filter(e=>e.textContent&&e.textContent.trim()&&e.offsetParent!==null).slice(0,50).map(e=>e.textContent.trim().slice(0,40)))" )
     print("[page %s]" % tag, str(r)[:1000], flush=True)
+
+
+def screenshot(name):
+    path = pathlib.Path("diagnostics") / name
+    path.write_bytes(subprocess.check_output(
+        ["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+    print("[shot] saved", path, flush=True)
+
+
+def adb_tap(xy, tag):
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(xy[0]), str(xy[1])], timeout=20, check=False)
+    print("[tap]", tag, xy, flush=True)
+
+
+def redeem_flow(script, finalize):
+    steps = [
+        (REDEEM_V4_TAP, "v4-badge"),
+        (REDEEM_PRIZE_VIEW_TAP, "prize-view"),
+        (REDEEM_COUPON_USE_TAP, "coupon-use"),
+        (REDEEM_DETAIL_USE_TAP, "detail-use"),
+    ]
+    for xy, tag in steps:
+        adb_tap(xy, tag)
+        time.sleep(4)
+        screenshot("redeem-%s.png" % tag)
+        dump_page_text(script, "redeem-" + tag)
+    if not finalize:
+        print("[redeem] probe stop before verification code", flush=True)
+        return
+    base = int(relay_latest().get("ts") or 0)
+    print("[redeem] baseline", base, flush=True)
+    adb_tap(REDEEM_GET_CODE_TAP, "redeem-get-code")
+    code = None
+    end = time.time() + 120
+    while time.time() < end:
+        rec = relay_latest()
+        ts = int(rec.get("ts") or 0)
+        c = str(rec.get("code") or "")
+        if ts > base and re.fullmatch(r"\d{6}", c):
+            code = c
+            print("[redeem] sms", c, flush=True)
+            break
+        time.sleep(3)
+    if not code:
+        print("[redeem] NO CODE", flush=True)
+        return
+    adb_tap(REDEEM_INPUT_TAP, "redeem-input")
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code], timeout=20, check=False)
+    time.sleep(1)
+    subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
+    time.sleep(1)
+    adb_tap(REDEEM_CONFIRM_TAP, "redeem-confirm")
+    time.sleep(10)
+    screenshot("redeem-final.png")
+    dump_page_text(script, "redeem-final")
 
 
 def drive_login(script):
@@ -176,6 +240,11 @@ def drive_login(script):
     print("[login] submit", js(script, submit), flush=True)
     time.sleep(15)
     dump_page_text(script, "loggedIn")
+
+    if MODE in ("probe", "redeem"):
+        print("[runner] mode", MODE, flush=True)
+        redeem_flow(script, finalize=(MODE == "redeem"))
+        return
 
     click_js = (
         "(function(){var t='%s';"

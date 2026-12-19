@@ -11,6 +11,10 @@ on:
         description: "SMS relay token"
         required: false
         default: ""
+      mode:
+        description: "claim / probe / redeem"
+        required: false
+        default: "claim"
 
 permissions:
   contents: read
@@ -128,6 +132,7 @@ jobs:
         shell: bash
         env:
           RELAY_TOKEN: ${{ github.event.inputs.relay_token }}
+          MODE: ${{ github.event.inputs.mode }}
         run: |
           set -euxo pipefail
           PID="$(head -1 diagnostics/app_pid.txt | awk '{print $1}' | tr -d '\r')"
