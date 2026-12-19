@@ -45,7 +45,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y adb xz-utils unzip
           python -m pip install -q --upgrade pip
-          python -m pip install -q "frida==17.32.1"
+          python -m pip install -q "frida==17.32.1" mitmproxy
           python - <<'PY' | tee diagnostics/frida-version.txt
           import frida
           print(frida.__version__)
@@ -128,6 +128,24 @@ jobs:
           sleep 5
           adb -s 127.0.0.1:5555 shell ps -A | grep frida-server | tee diagnostics/frida-process.txt
 
+      - name: Install MITM CA in Redroid and start proxy
+        if: ${{ github.event.inputs.mode == 'capture' }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          HASH="$(openssl x509 -inform PEM -subject_hash_old -in tools/mitmproxy-ca-cert.pem | head -1)"
+          echo "ca hash=$HASH" | tee diagnostics/mitm-ca-hash.txt
+          adb -s 127.0.0.1:5555 root
+          adb -s 127.0.0.1:5555 remount
+          adb -s 127.0.0.1:5555 push tools/mitmproxy-ca-cert.pem /data/local/tmp/mitm-ca.pem
+          adb -s 127.0.0.1:5555 shell cp /data/local/tmp/mitm-ca.pem "/system/etc/security/cacerts/$HASH.0"
+          adb -s 127.0.0.1:5555 shell chmod 644 "/system/etc/security/cacerts/$HASH.0"
+          adb -s 127.0.0.1:5555 reverse tcp:8888 tcp:8888
+          adb -s 127.0.0.1:5555 shell settings put global http_proxy 127.0.0.1:8888
+          mitmdump -p 8888 -w coupon_capture.mitm --set ssl_insecure=true > diagnostics/mitmdump.log 2>&1 &
+          sleep 8
+          head -5 diagnostics/mitmdump.log
+
       - name: Hook WebView
         shell: bash
         env:
@@ -177,5 +195,6 @@ jobs:
           path: |
             dex_dump/
             diagnostics/
+            coupon_capture.mitm
           if-no-files-found: warn
           retention-days: 30

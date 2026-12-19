@@ -267,7 +267,7 @@ def drive_login(script):
     time.sleep(15)
     dump_page_text(script, "loggedIn")
 
-    if MODE in ("probe", "redeem"):
+    if MODE in ("probe", "redeem", "capture"):
         print("[runner] mode", MODE, flush=True)
         redeem_flow(script, finalize=(MODE == "redeem"))
         return
