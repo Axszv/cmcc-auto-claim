@@ -114,13 +114,25 @@ Java.perform(function () {
                                         var f = provider.getClass().getDeclaredField(fn);
                                         f.setAccessible(true);
                                         var v = f.get(provider);
-                                        console.log('[bridge] provider field ' + fn + ' => ' + String(v).slice(0, 300));
-                                        if (v && v.entrySet) {
-                                            var it = v.entrySet().iterator();
-                                            while (it.hasNext()) {
-                                                var e = it.next();
-                                                console.log('[bridge] map ' + fn + ' key=' + e.getKey() + ' cls=' + (e.getValue() ? e.getValue().getClass().getName() : 'null'));
-                                            }
+                                        if (v && v.getClass && String(v.getClass().getName()).indexOf('AwContents') >= 0) {
+                                            var af = v.getClass().getDeclaredFields();
+                                            var an = [];
+                                            for (var q = 0; q < af.length; q++) an.push(af[q].getName());
+                                            console.log('[bridge] AwContents fields ' + an.join(','));
+                                            an.forEach(function (afn) {
+                                                try {
+                                                    var vf = v.getClass().getDeclaredField(afn);
+                                                    vf.setAccessible(true);
+                                                    var vv = vf.get(v);
+                                                    if (vv && vv.entrySet) {
+                                                        var it = vv.entrySet().iterator();
+                                                        while (it.hasNext()) {
+                                                            var e = it.next();
+                                                            console.log('[bridge] AwContents map ' + afn + ' key=' + e.getKey() + ' cls=' + (e.getValue() ? e.getValue().getClass().getName() : 'null'));
+                                                        }
+                                                    }
+                                                } catch (e) {}
+                                            });
                                         }
                                     } catch (e) {}
                                 });
