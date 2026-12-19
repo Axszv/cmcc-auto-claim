@@ -13,7 +13,7 @@ import urllib.request
 import frida
 
 PKG = "com.greenpoint.android.mc10086.activity"
-PHONE = "13681128743"
+PHONE = os.environ.get("PHONE", "13681128743")
 # ADB 点击坐标按 1080x2280 截图标定；H5 实际渲染在 X5 WebView，JS 选择器不稳定，UI 点击用坐标。
 SCREEN = (1080, 2280)
 CLAIM_TAP = (849, 1630)              # 成长礼第一项「立即领取」
@@ -21,6 +21,18 @@ VERIFY_GET_CODE_TAP = (719, 1372)    # 安全验证弹窗「获取验证码」
 VERIFY_INPUT_TAP = (389, 1372)       # 安全验证弹窗验证码输入框
 VERIFY_CONFIRM_TAP = (540, 1577)     # 安全验证弹窗「确认领取」（需先收键盘）
 MODE = os.environ.get("MODE", "claim_redeem")
+MANUAL_CODES = [c.strip() for c in os.environ.get("SMS_CODES", "").split(",") if c.strip()]
+_manual_idx = 0
+
+
+def next_manual_code():
+    global _manual_idx
+    if _manual_idx < len(MANUAL_CODES):
+        c = MANUAL_CODES[_manual_idx]
+        _manual_idx += 1
+        print("[sms] use manual code", c, flush=True)
+        return c
+    return None
 CLAIM_SUCCESS_VIEW_TAP = (540, 1495)  # 领取成功弹窗「去查看」
 # 兑换路径坐标按用户手机 1080x2340 截图换算到 Redroid 1080x2280
 REDEEM_V4_TAP = (875, 475)           # 网龄页右上角 V4 等级徽章
@@ -137,9 +149,9 @@ def redeem_tail(script, finalize):
     base = int(relay_latest().get("ts") or 0)
     print("[redeem] baseline", base, flush=True)
     adb_tap(REDEEM_GET_CODE_TAP, "redeem-get-code")
-    code = None
+    code = next_manual_code()
     end = time.time() + 120
-    while time.time() < end:
+    while not code and time.time() < end:
         rec = relay_latest()
         ts = int(rec.get("ts") or 0)
         c = str(rec.get("code") or "")
@@ -239,9 +251,9 @@ def drive_login(script):
     print("[login] send2", js(script, send_js), flush=True)
     dump_page_text(script, "sent")
 
-    code = None
+    code = next_manual_code()
     end = time.time() + 120
-    while time.time() < end:
+    while not code and time.time() < end:
         rec = relay_latest()
         ts = int(rec.get("ts") or 0)
         c = str(rec.get("code") or "")
@@ -307,9 +319,9 @@ def drive_login(script):
     subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_GET_CODE_TAP[0]), str(VERIFY_GET_CODE_TAP[1])], timeout=20, check=False)
     print("[claim2] tapped 获取验证码", flush=True)
 
-    code2 = None
+    code2 = next_manual_code()
     end = time.time() + 120
-    while time.time() < end:
+    while not code2 and time.time() < end:
         rec = relay_latest()
         ts = int(rec.get("ts") or 0)
         c = str(rec.get("code") or "")
@@ -383,7 +395,8 @@ def main():
         pid = int(sys.argv[1]) if len(sys.argv) > 1 else device.get_process(PKG).pid
         print("[runner] attach pid", pid, flush=True)
         session = device.attach(pid)
-        script = session.create_script(SCRIPT)
+        script_src = SCRIPT.replace("const PHONE = '13681128743'", "const PHONE = '%s'" % PHONE)
+        script = session.create_script(script_src)
         script.on("message", on_message)
         script.load()
         print("[runner] script loaded", flush=True)

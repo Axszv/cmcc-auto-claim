@@ -12,9 +12,17 @@ on:
         required: false
         default: ""
       mode:
-        description: "claim_redeem / claim / probe / redeem"
+        description: "claim_redeem / claim / probe / redeem / capture"
         required: false
         default: "claim_redeem"
+      sms_codes:
+        description: "Manual SMS codes, comma separated (for test phone without relay)"
+        required: false
+        default: ""
+      phone:
+        description: "Target phone number"
+        required: false
+        default: "13681128743"
 
 permissions:
   contents: read
@@ -151,6 +159,8 @@ jobs:
         env:
           RELAY_TOKEN: ${{ github.event.inputs.relay_token }}
           MODE: ${{ github.event.inputs.mode }}
+          SMS_CODES: ${{ github.event.inputs.sms_codes }}
+          PHONE: ${{ github.event.inputs.phone }}
         run: |
           set -euxo pipefail
           PID="$(head -1 diagnostics/app_pid.txt | awk '{print $1}' | tr -d '\r')"
