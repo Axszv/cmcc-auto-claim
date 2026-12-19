@@ -7,6 +7,10 @@ name: cmcc-coupon-direct-api
 on:
   workflow_dispatch:
     inputs:
+      state_secret:
+        description: "Login state secret name"
+        required: false
+        default: "COUPON_STATE_JSON"
       phone:
         description: "Target phone number"
         required: false
@@ -65,14 +69,23 @@ jobs:
       - name: Restore login state
         shell: bash
         env:
-          COUPON_STATE_JSON: ${{ secrets.COUPON_STATE_JSON }}
+          STATE_DEFAULT: ${{ secrets.COUPON_STATE_JSON }}
+          STATE_1203: ${{ secrets.COUPON_STATE_JSON }}
+          STATE_6912: ${{ secrets.COUPON_STATE_6912 }}
+          STATE_8743: ${{ secrets.COUPON_STATE_8743 }}
+          STATE_SECRET: ${{ github.event.inputs.state_secret }}
         run: |
           set -euxo pipefail
-          if [ -z "${COUPON_STATE_JSON}" ]; then
-            echo "::error::COUPON_STATE_JSON secret is missing"
+          case "${STATE_SECRET}" in
+            COUPON_STATE_6912) STATE="${STATE_6912}" ;;
+            COUPON_STATE_8743) STATE="${STATE_8743}" ;;
+            *) STATE="${STATE_DEFAULT}" ;;
+          esac
+          if [ -z "${STATE}" ]; then
+            echo "::error::state secret ${STATE_SECRET} is missing"
             exit 1
           fi
-          printf '%s' "${COUPON_STATE_JSON}" > tools/coupon_center_state.json
+          printf '%s' "${STATE}" > tools/coupon_center_state.json
           python - <<'PY'
           import json
           d = json.load(open('tools/coupon_center_state.json', encoding='utf-8'))

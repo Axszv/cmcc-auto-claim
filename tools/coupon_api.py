@@ -337,11 +337,69 @@ def find_target(coupons: list[dict], wanted: str) -> dict:
     return target
 
 
+def redeem_rights(phone: str, target: dict, uid: str, channel: str) -> dict:
+    """权益券（qy01/004 等）兑换：走 /rightsCouponsUse，通常不需要短信。"""
+    sms_check = str(target.get("smsCheck") or "")
+    code = ""
+    if sms_check == "1":
+        baseline = int(relay_latest().get("ts") or 0)
+        sms_params = {
+            "phoneNo": phone,
+            "msgType": "05",
+            "pcardNo": target.get("pCardNo"),
+            "provPcardId": target.get("stallId") or target.get("pCardNo"),
+            "useChannelId": channel,
+            "busiActId": target.get("activityId") or "",
+            "ifProvSendMsg": "1",
+        }
+        print("[sms] rights params", json.dumps(sms_params, ensure_ascii=False), flush=True)
+        if env("DRY_RUN"):
+            print("[dry-run] skip sendSms", flush=True)
+            return {"dry_run": True, "sms_params": sms_params}
+        request_json("GET", f"v1/pay/getRiskToken/{uid}", {"token": ""})
+        send_result = post_cbc(f"v1/cust/commonSms/{uid}", sms_params)
+        if str(send_result.get("retCode")) not in ("000000", "0"):
+            raise RuntimeError(f"sendSms failed: {send_result}")
+        code = wait_sms_code(baseline, int(env("SMS_TIMEOUT", "120")))
+
+    use_params = {
+        "customerId": phone,
+        "loginType": env("LOGIN_TYPE", "0"),
+        "activityId": target.get("activityId") or "",
+        "pcardPassword": target.get("pCardNo"),
+        "busiType": str(target.get("busiType") or ""),
+        "pcardType": str(target.get("pCardType") or ""),
+        "channelId": channel,
+        "goodsId": target.get("stallId") or "",
+        "smsCode": code,
+    }
+    print("[redeem] rights params", json.dumps(use_params, ensure_ascii=False), flush=True)
+    if env("DRY_RUN"):
+        print("[dry-run] skip rightsCouponsUse", flush=True)
+        return {"dry_run": True, "use_params": use_params}
+
+    request_json("GET", f"v1/pay/getRiskToken/{uid}", {"token": ""})
+    result = post_cbc(f"v1/cust/rightsCouponsUse/{uid}", use_params)
+    ret = str(result.get("retCode"))
+    if ret in ("000000", "0", "550023", "571001"):
+        print("[redeem] RIGHTS SUBMITTED", json.dumps(result, ensure_ascii=False)[:1000], flush=True)
+    else:
+        print("[redeem] RIGHTS FAILED", json.dumps(result, ensure_ascii=False)[:1000], flush=True)
+    return result
+
+
 def redeem(phone: str, wanted: str) -> dict:
     channel = env("CHANNEL", "11")
     coupons = query_coupons(phone)
     target = find_target(coupons, wanted)
     uid = user_id(phone)
+
+    # 券类型分流：
+    # - busiType=qy01 / pCardType=004 是权益券，走 /rightsCouponsUse，
+    #   且 smsCheck!=1 时不发短信，直接带空 smsCode 兑换。
+    # - busiType=ll01 / pCardType=001 是流量券，走 /flow/coupongive，需短信码。
+    if str(target.get("busiType")) == "qy01" and str(target.get("pCardType")) in ("002", "003", "004", "005", "008"):
+        return redeem_rights(phone, target, uid, channel)
 
     # 1. 风控预热（GET）
     request_json("GET", f"v1/pay/getRiskToken/{uid}", {"token": ""})
