@@ -98,21 +98,25 @@ Java.perform(function () {
         setTimeout(function () {
             Java.perform(function () {
                 try {
-                    var f = Java.use('android.webkit.WebView').class.getDeclaredField('mJavascriptInterfaces');
-                    f.setAccessible(true);
-                    Java.choose('android.webkit.WebView', {
-                        onMatch: function (w) {
-                            try {
-                                var m = f.get(w);
-                                if (!m) return;
-                                var it = m.entrySet().iterator();
-                                while (it.hasNext()) {
-                                    var e = it.next();
-                                    console.log('[bridge] ' + e.getKey() + ' ' + e.getValue().getClass().getName());
-                                }
-                            } catch (e) {}
-                        },
-                        onComplete: function () {}
+                    var fields = Java.use('android.webkit.WebView').class.getDeclaredFields();
+                    var names = [];
+                    for (var k = 0; k < fields.length; k++) names.push(fields[k].getName());
+                    console.log('[bridge] WebView fields ' + names.join(','));
+                    var candidates = names.filter(function (n) { return /interface|js/i.test(n); });
+                    candidates.forEach(function (fn) {
+                        try {
+                            Java.choose('android.webkit.WebView', {
+                                onMatch: function (w) {
+                                    try {
+                                        var f = Java.use('android.webkit.WebView').class.getDeclaredField(fn);
+                                        f.setAccessible(true);
+                                        var v = f.get(w);
+                                        console.log('[bridge] field ' + fn + ' => ' + String(v));
+                                    } catch (e) {}
+                                },
+                                onComplete: function () {}
+                            });
+                        } catch (e) {}
                     });
                 } catch (e) {
                     console.log('[bridge] dump err ' + e);
