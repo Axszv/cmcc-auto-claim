@@ -54,7 +54,18 @@ class FlowResult:
 
 
 def _dump_captcha(page, out_dir: Path) -> Path:
-    """把图形验证码取出来存盘，交给人工/OCR 识别。"""
+    """把图形验证码取出来存盘，交给人工/OCR 识别。
+
+    直接用 Playwright 的 element.screenshot() 截取 <img>，跨 Chromium/Firefox 通用。
+    早期用 fetch+TypedArray 在 Firefox(camoufox) 下会触发 Xray 限制。
+    """
+    path = out_dir / "captcha.png"
+    try:
+        page.locator(SEL_CAPTCHA_IMG).screenshot(path=str(path), timeout=10000)
+        return path
+    except Exception:
+        pass
+    # 兜底：fetch 取图（Chromium 下可用）
     data_url = page.evaluate(
         """async () => {
             const img = document.querySelector('#captchaImg2');
@@ -66,7 +77,6 @@ def _dump_captcha(page, out_dir: Path) -> Path:
             return 'data:' + (res.headers.get('content-type') || 'image/png') + ';base64,' + btoa(bin);
         }"""
     )
-    path = out_dir / "captcha.png"
     if data_url and data_url.startswith("data:"):
         path.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
     return path
@@ -236,24 +246,22 @@ def run(page, phone: str, out_dir: Path,
 
     print("[1/3] 打开活动页", flush=True)
     page.goto(ACTIVITY_URL, wait_until="domcontentloaded", timeout=90000)
-    # 页面会 302 跳到登录页；等导航稳定再判断，避免 query_selector 撞上跳转
+    # 页面会 302 跳到登录页。等导航稳定：轮询登录表单或产品卡片出现。
+    # 不用 body 长度判断（登录页 body 很短，且 camoufox 下可能短暂为空）。
     for _ in range(20):
-        try:
-            page.wait_for_load_state("domcontentloaded", timeout=3000)
-            url = page.url
-            has_form = page.locator(SEL_PHONE).count()
-            if has_form or "tyFreeProPage" in url:
-                break
-        except Exception:
-            pass
+        has_form = page.locator(SEL_PHONE).count()
+        has_prize = page.locator(SEL_PRIZE_ITEM).count()
+        if has_form or has_prize:
+            break
         page.wait_for_timeout(1000)
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(1000)
 
     print("[2/3] 登录", flush=True)
     has_login_form = page.locator(SEL_PHONE).count() > 0
-    # 注意：登录页 URL 的 backUrl 参数里也含 "tyFreeProPage"，
-    # 不能只看 URL 字符串，必须看是否有登录表单 / 是否真在活动主页。
-    on_activity = page.url.rstrip("/").endswith("tyFreeProPage") and not has_login_form
+    has_prize = page.locator(SEL_PRIZE_ITEM).count() > 0
+    # 必须在活动主页且真的看到产品卡片才算已登录。
+    # 登录页 URL 的 backUrl 里也含 "tyFreeProPage"，只看 URL 会误判。
+    on_activity = has_prize and not has_login_form
     if not on_activity:
         if not _login(page, phone, result, out_dir, captcha_solver, sms_provider):
             _shot(page, out_dir, "fail_login", result)

@@ -43,21 +43,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
+          # camoufox 首次启动会下载 Firefox 内核（约 90MB），预热避免超时
+          python -m camoufox fetch
 
-      - name: 恢复登录态
-        env:
-          COUPON_STATE: ${{ secrets.COUPON_STATE_JSON }}
-        shell: bash
-        run: |
-          set -euxo pipefail
-          # 用卡券中心登录态（cmccssotoken）让北京移动页过瑞数正常渲染；
-          # 不复用 BJ_STATE——缓存 state 会让活动页 body 为空（实测）。
-          if [ -n "$COUPON_STATE" ]; then
-            printf '%s' "$COUPON_STATE" > .bj_state.json
-            echo "seeded bj state from coupon state"
-          else
-            echo "no coupon state available"
-          fi
+      # 不注入任何 state：12-14 本地成功时就是全新会话从头登录。
+      # 实测复用 state 反而让活动页 body 为空。
 
       - name: 领取体验官 3GB
         env:
@@ -73,7 +63,7 @@ jobs:
             --phone "$PHONE" \
             --sms http --sms-url "$SMS_URL" \
             --captcha ocr \
-            --engine playwright \
+            --engine camoufox \
             --headless \
             --state .bj_state.json \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log

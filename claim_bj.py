@@ -120,8 +120,10 @@ def main() -> int:
     parser.add_argument("--sms", choices=["stdin", "http"], default="stdin")
     parser.add_argument("--sms-url", default=os.environ.get("CMCC_SMS_URL", ""))
     parser.add_argument("--captcha", choices=["stdin", "ocr"], default="stdin")
-    parser.add_argument("--engine", choices=["patchright", "playwright"], default="patchright")
+    parser.add_argument("--engine", choices=["camoufox", "patchright", "playwright"], default="camoufox")
     parser.add_argument("--channel", default="msedge", help="patchright 用的浏览器通道")
+    parser.add_argument("--exe", default=os.environ.get("CAMOUFOX_EXECUTABLE_PATH", ""),
+                        help="camoufox 可执行文件（留空自动下载）")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--state", default=str(ROOT / ".bj_state.json"), help="登录态缓存文件")
     parser.add_argument("--out", default=str(ROOT / "artifacts"))
@@ -138,38 +140,61 @@ def main() -> int:
     sms_provider = make_sms_provider(args.sms, args.sms_url)
     captcha_solver = make_captcha_solver(args.captcha)
 
-    if args.engine == "patchright":
-        from patchright.sync_api import sync_playwright
-    else:
-        from playwright.sync_api import sync_playwright
+    state_exists = state_path.exists()
+    if state_exists:
+        print(f"[info] 复用登录态 {state_path}", flush=True)
 
-    launch: dict = {"headless": args.headless}
-    if args.engine == "patchright":
-        launch["channel"] = args.channel
-
-    with sync_playwright() as p:
-        browser = p.chromium.launch(**launch)
-        ctx_kwargs: dict = {
-            "viewport": {"width": 1280, "height": 900},
-            "locale": "zh-CN",
-            "timezone_id": "Asia/Shanghai",
-            # 移动端 UA + 卡券登录态可过瑞数 WAF（2026-12-20 实测）
-            "user_agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
-        }
-        if state_path.exists():
-            ctx_kwargs["storage_state"] = str(state_path)
-            print(f"[info] 复用登录态 {state_path}", flush=True)
-
-        context = browser.new_context(**ctx_kwargs)
-        page = context.new_page()
+    def run_on(context, page):
         page.set_default_timeout(20000)
-
         try:
-            result = bj_tyfree.run(
-                page, args.phone, out_dir, captcha_solver, sms_provider
-            )
+            return bj_tyfree.run(page, args.phone, out_dir, captcha_solver, sms_provider)
         finally:
             bj_tyfree.save_state(context, state_path)
+
+    if args.engine == "camoufox":
+        # 瑞数 WAF 只认干净指纹：camoufox(Firefox) 反检测实测零 400，
+        # 普通 Playwright/patchright 的 Chromium 都会被拦（2026-12-20 实测）。
+        from camoufox.sync_api import Camoufox
+
+        cam_kwargs: dict = {
+            "headless": args.headless,
+            "locale": "zh-CN",
+            "os": "linux",
+            "humanize": True,
+        }
+        if args.exe:
+            cam_kwargs["executable_path"] = args.exe
+        with Camoufox(**cam_kwargs) as browser:
+            # 不设 timezone_id：实测 camoufox 下 timezone 与指纹不一致会让瑞数返回空 body
+            ctx_kwargs: dict = {"locale": "zh-CN"}
+            if state_exists:
+                ctx_kwargs["storage_state"] = str(state_path)
+            context = browser.new_context(**ctx_kwargs)
+            page = context.new_page()
+            result = run_on(context, page)
+    else:
+        if args.engine == "patchright":
+            from patchright.sync_api import sync_playwright
+        else:
+            from playwright.sync_api import sync_playwright
+
+        launch: dict = {"headless": args.headless}
+        if args.engine == "patchright":
+            launch["channel"] = args.channel
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(**launch)
+            ctx_kwargs: dict = {
+                "viewport": {"width": 1280, "height": 900},
+                "locale": "zh-CN",
+                "timezone_id": "Asia/Shanghai",
+                "user_agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            }
+            if state_exists:
+                ctx_kwargs["storage_state"] = str(state_path)
+            context = browser.new_context(**ctx_kwargs)
+            page = context.new_page()
+            result = run_on(context, page)
             browser.close()
 
     print("\n" + "=" * 50)

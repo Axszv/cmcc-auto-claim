@@ -3,3 +3,4 @@ patchright>=1.48
 ddddocr>=1.4
 opencv-python-headless
 numpy
+camoufox>=1.4
