@@ -133,11 +133,25 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
 
     page.fill(SEL_SMS_PWD, pwd)
     page.click(SEL_LOGIN_SUBMIT)
-    try:
-        page.wait_for_url("**/tyFreeProPage**", timeout=40000)
-    except Exception:
+    # 登录后可能经 checkLogin?artifact= 中转再回活动页，
+    # 用轮询等待登录表单消失 + 产品卡片出现，比严格 wait_for_url 稳。
+    logged_in = False
+    for _ in range(40):
+        try:
+            if page.locator(SEL_PRIZE_ITEM).count() > 0:
+                logged_in = True
+                break
+            # 登录页表单消失且 URL 回到活动页也算成功
+            if (page.locator(SEL_PHONE).count() == 0
+                    and "tyFreeProPage" in page.url):
+                logged_in = True
+                break
+        except Exception:
+            pass
+        page.wait_for_timeout(1000)
+    if not logged_in:
         result.stage = "login"
-        result.message = "登录后没有回跳活动页，随机密码可能已失效"
+        result.message = f"登录后没有回跳活动页 url={page.url[:120]}，随机密码可能已失效"
         return False
 
     result.log("登录成功，已回跳活动页")
