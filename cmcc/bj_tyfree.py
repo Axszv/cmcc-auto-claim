@@ -97,6 +97,15 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
 
     # 图形算术验证码识别是概率性的（干扰线与字符粘连），多试几次提升成功率
     for attempt in range(1, 11):
+        # 等验证码图片真正加载（naturalWidth>0），否则截到空白图 OCR 出纯数字
+        try:
+            page.wait_for_function(
+                """() => { const i = document.querySelector('#captchaImg2');
+                    return i && i.complete && i.naturalWidth > 0; }""",
+                timeout=10000,
+            )
+        except Exception:
+            pass
         img = _dump_captcha(page, out_dir)
         answer = captcha_solver(img)
         if not answer:
@@ -109,13 +118,18 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
         text = page.inner_text("body")
         if "图形验证码有误" in text or "验证码有误" in text:
             result.log(f"第 {attempt} 次：图形验证码错误，重试")
-            page.reload(wait_until="domcontentloaded")
-            page.wait_for_selector(SEL_PHONE, timeout=30000)
-            page.fill(SEL_PHONE, phone)
+            # 直接点验证码图片刷新（比整页 reload 快，且保留手机号输入）
             try:
-                page.click(SEL_AGREE, timeout=3000)
+                page.click(SEL_CAPTCHA_IMG, timeout=3000)
+                page.wait_for_timeout(1200)
             except Exception:
-                pass
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_selector(SEL_PHONE, timeout=30000)
+                page.fill(SEL_PHONE, phone)
+                try:
+                    page.click(SEL_AGREE, timeout=3000)
+                except Exception:
+                    pass
             continue
 
         result.log("随机密码已发送（短信①）")
