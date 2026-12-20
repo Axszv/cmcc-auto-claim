@@ -131,7 +131,9 @@ def solve_math_captcha(path: str | Path) -> str:
         print(f"[captcha] fallback ocr={text!r} expr={expr!r} answer={value}", flush=True)
         return str(value) if value is not None else ""
 
-    best = max(candidates, key=candidates.get)
+    # 优先选最长的表达式：短结果（如 '0+37'）多半是缩放后首字符被裁掉，
+    # 完整结果（'70+37'）虽票数少但更可信。同长度才看票数。
+    best = max(candidates, key=lambda e: (len(e), candidates[e]))
     value = safe_eval(best)
     print(f"[captcha] vote={candidates} best={best!r} answer={value}", flush=True)
     return str(value) if value is not None else ""

@@ -40,7 +40,12 @@ def make_sms_provider(mode: str, url: str):
         # 启动时先记一次 relay 最新 ts，只接受之后到达的码，避免拿到旧码
         baseline = 0
         try:
-            with urllib.request.urlopen(url, timeout=8) as resp:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                "Accept": "application/json,text/plain,*/*",
+                "Referer": "https://sms.axs.dpdns.org/",
+            })
+            with urllib.request.urlopen(req, timeout=8) as resp:
                 first = json.loads(resp.read().decode("utf-8", "ignore"))
                 baseline = int(first.get("ts") or 0)
         except Exception:
@@ -49,7 +54,12 @@ def make_sms_provider(mode: str, url: str):
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                with urllib.request.urlopen(url, timeout=8) as resp:
+                req2 = urllib.request.Request(url, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                    "Accept": "application/json,text/plain,*/*",
+                    "Referer": "https://sms.axs.dpdns.org/",
+                })
+                with urllib.request.urlopen(req2, timeout=8) as resp:
                     raw = resp.read().decode("utf-8", "ignore").strip()
                 data = json.loads(raw) if raw.startswith("{") else {}
                 ts = int(data.get("ts") or 0)
