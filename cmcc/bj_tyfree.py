@@ -295,17 +295,23 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
     result.log("进入二次验证页")
 
     for attempt in range(1, 3):
-        try:
-            page.click(SEL_SEND_CODE, timeout=10000)
-        except Exception as exc:
-            # 第二次时按钮可能在倒计时（disabled），等倒计时结束再点
-            result.log(f"获取验证码按钮暂不可点：{str(exc)[:80]}，等待重试")
-            page.wait_for_timeout(60000)
-            try:
-                page.click(SEL_SEND_CODE, timeout=10000)
-            except Exception:
-                continue
+        # #time 是普通 div，xvfb 下 Playwright click 可能被遮挡；用 JS click
+        clicked = page.evaluate("""() => {
+            const el = document.querySelector('#time');
+            if (!el) return false;
+            el.click();
+            return true;
+        }""")
+        if not clicked:
+            result.log("找不到 #time 获取验证码按钮")
+            continue
         page.wait_for_timeout(2000)
+        # 点击后 dump 页面文本，确认按钮是否变成倒计时（如"60s后重发"）
+        try:
+            after = page.inner_text("body", timeout=2000)[-200:].replace("\n", " ")
+            result.log(f"发码后页面: {after}")
+        except Exception:
+            pass
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
 
         code = sms_provider("办理验证码（短信②）", 240)

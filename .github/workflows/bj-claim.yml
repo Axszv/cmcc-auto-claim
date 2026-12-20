@@ -45,7 +45,7 @@ jobs:
           # patchright 抹掉 CDP 特征过瑞数；用它的 chromium channel（线上无 Edge）
           python -m patchright install chromium
           # headless=False 规避瑞数对 headless 的检测，需要 xvfb
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb fonts-noto-cjk
 
       # 不注入任何 state：12-14 本地成功时就是全新会话从头登录。
       # 实测复用 state 反而让活动页 body 为空。

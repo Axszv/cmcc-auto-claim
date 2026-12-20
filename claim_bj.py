@@ -161,7 +161,8 @@ def main() -> int:
 
         # 按手机号隔离 profile：否则多号共用登录态，
         # 用 6912 跑时会带着 1203 的 cookie，误判成"本月已领"。
-        profile_dir = ROOT / f".edge-profile-{args.phone}"
+        # 命名 browser-profile 而非 edge-profile：线上用的是 chromium channel。
+        profile_dir = ROOT / f".browser-profile-{args.phone}"
         launch_kwargs: dict = {
             "user_data_dir": str(profile_dir),
             "headless": args.headless,
