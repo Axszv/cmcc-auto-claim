@@ -197,6 +197,10 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             if "sendDXSMS" in resp.url:
                 send_status.append(resp.status)
                 try:
+                    result.log(f"[net] server_addr={resp.server_addr()}")
+                except Exception:
+                    pass
+                try:
                     raw = resp.body()
                     result.log(f"[net] sendDXSMS raw body({len(raw)}): {raw[:200]!r}")
                 except Exception as exc:
