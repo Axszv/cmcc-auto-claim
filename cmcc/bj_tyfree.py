@@ -144,7 +144,7 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
     return True
 
 
-def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) -> bool:
+def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], out_dir: Path) -> bool:
     try:
         page.wait_for_selector(SEL_PRIZE_ITEM, timeout=30000)
     except Exception:
@@ -212,7 +212,16 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) ->
         result.log(result.message)
         return False
     if state == "ok":
-        page.click(SEL_POPUP_OK)
+        # 用真实鼠标坐标点弹窗按钮（JS click 对 Vue 合成事件无效）
+        btn = page.locator(SEL_POPUP_OK).first
+        try:
+            box = btn.bounding_box(timeout=5000)
+            if box:
+                page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            else:
+                btn.click()
+        except Exception:
+            btn.click()
     elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
         result.stage = "popup"
@@ -300,7 +309,7 @@ def run(page, phone: str, out_dir: Path,
         result.log("已有登录态，跳过登录")
 
     print("[3/3] 领取", flush=True)
-    result.ok = _claim(page, result, sms_provider)
+    result.ok = _claim(page, result, sms_provider, out_dir)
     _shot(page, out_dir, "ok" if result.ok else f"fail_{result.stage or 'claim'}", result)
     return result
 
