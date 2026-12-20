@@ -210,14 +210,21 @@ def main() -> int:
             browser.close()
 
     print("\n" + "=" * 50)
-    print("结果：", "✅ 成功" if result.ok else f"❌ 失败（{result.stage}）")
+    if result.ok:
+        print("结果： ✅ 成功")
+    elif result.stage == "already_claimed":
+        # 本月已领是正常状态，不是流程失败：整条链路已跑到结果弹窗。
+        print("结果： ⏭️ 本月已领取，跳过（流程本身正常）")
+    else:
+        print(f"结果： ❌ 失败（{result.stage}）")
     if result.message:
         print("说明：", result.message)
     for step in result.steps:
         print("  ·", step)
     if result.screenshot:
         print("截图：", result.screenshot)
-    return 0 if result.ok else 2
+    # already_claimed 返回 0，避免 monthly-claim 误报失败；下月自然会真正领取
+    return 0 if (result.ok or result.stage == "already_claimed") else 2
 
 
 if __name__ == "__main__":
