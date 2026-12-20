@@ -12,6 +12,11 @@ on:
         description: "手机号（留空用 CMCC_PHONE Secret）"
         required: false
         default: ""
+      probe:
+        description: "探测模式：只测 sendDXSMS 状态，不领取"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -69,12 +74,18 @@ jobs:
           # 不用 --headless：瑞数检测 headless，配 xvfb 跑有头模式
           # 退出码：0=真实领取成功, 3=本月已领跳过, 2=失败
           set +e
+          PROBE_ARG=""
+          if [ "${{ inputs.probe }}" = "true" ]; then
+            PROBE_ARG="--probe"
+            echo "::warning::探测模式：只会点发码，不会领取"
+          fi
           xvfb-run -a python claim_bj.py \
             --phone "$PHONE" \
             --sms http --sms-url "$SMS_URL" \
             --captcha ocr \
             --engine patchright --channel msedge \
             --state .bj_state.json \
+            $PROBE_ARG \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log
           RC=${PIPESTATUS[0]}
           set -e
