@@ -30,7 +30,7 @@ SEL_PHONE = "#mloginName"
 SEL_AGREE = "#loginCheckBox2"
 SEL_CAPTCHA_INPUT = "#inputCode2"
 SEL_CAPTCHA_IMG = "#captchaImg2"
-SEL_GET_PWD = ".gain"
+SEL_GET_PWD = "#getSMSPwd, .gain"
 SEL_SMS_PWD = "#smsNum"
 SEL_LOGIN_SUBMIT = "#smsSubmit"
 SEL_PRIZE_ITEM = ".prize-item"
@@ -197,11 +197,19 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) ->
     if page.locator(SEL_POPUP_OK).count():
         page.click(SEL_POPUP_OK)
     else:
-        body = page.inner_text("body")[:300].replace("\n", " ")
-        result.stage = "popup"
-        result.message = f"点击后既没跳验证页也没弹窗 url={page.url[:100]} body={body}"
-        result.log(result.message)
-        return False
+        # 点击后可能弹「领取失败 / 您已领取其他权益 请下月再来」——
+        # 这是本月已领的正常状态，不是脚本失败。读弹窗文本区分。
+        body = page.inner_text("body")[:400].replace("\n", " ")
+        if any(k in body for k in ("请下月再来", "已领取其他权益", "领取失败")):
+            result.stage = "already_claimed"
+            result.message = "本月已领取过体验官权益，请下月再来"
+            result.log(result.message)
+            return False
+        if SMS_PAGE.rsplit('/', 1)[-1] not in page.url:
+            result.stage = "popup"
+            result.message = f"点击后既没跳验证页也没弹窗 url={page.url[:100]} body={body}"
+            result.log(result.message)
+            return False
 
     page.wait_for_url(f"**/{SMS_PAGE.rsplit('/', 1)[-1]}**", timeout=30000)
     page.wait_for_selector(SEL_SEND_CODE, timeout=30000)
