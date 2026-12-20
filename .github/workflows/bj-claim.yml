@@ -42,10 +42,16 @@ jobs:
           set -euxo pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          # patchright 抹掉 CDP 特征过瑞数；用它的 chromium channel（线上无 Edge）
+          # 12-14 实测：体验官二次发码 sendDXSMS 的 WASM 加密 token 只在
+          # Edge 指纹下被服务端接受（chromium 下同样请求返回 400）。
+          # 因此线上装 Microsoft Edge + patchright channel=msedge。
           python -m patchright install chromium
-          # headless=False 规避瑞数对 headless 的检测，需要 xvfb
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb fonts-noto-cjk
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb fonts-noto-cjk wget gnupg ca-certificates
+          curl -sL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/edge stable main" | sudo tee /etc/apt/sources.list.d/microsoft-edge.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq microsoft-edge-stable
+          microsoft-edge --version
 
       # 不注入任何 state：12-14 本地成功时就是全新会话从头登录。
       # 实测复用 state 反而让活动页 body 为空。
@@ -67,7 +73,7 @@ jobs:
             --phone "$PHONE" \
             --sms http --sms-url "$SMS_URL" \
             --captcha ocr \
-            --engine patchright --channel chromium \
+            --engine patchright --channel msedge \
             --state .bj_state.json \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log
           RC=${PIPESTATUS[0]}
