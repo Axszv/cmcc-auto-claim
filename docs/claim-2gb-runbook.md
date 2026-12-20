@@ -229,3 +229,26 @@ curl --ssl-no-revoke -sS -X POST \
 ### 账号登录态
 
 - 8743 登录态存 `tools/states/13681128743_coupon.json`，写入 Secret `COUPON_STATE_8743`；6912 是 `COUPON_STATE_6912`；1203 用默认 `COUPON_STATE_JSON`。workflow 的 `state_secret` 输入选择。
+
+## 17. 线上全自动闭环：登录态过期自动重登（2026-12-20）
+
+针对「登录态能否长期不过期」的实测与修复：
+
+- **实测**：6912 昨天 17:49 的 state，今天 10:47 查询返回 `retCode=500003 not login.but must login.sso flag`——**登录态会过期**，Secret 不能一劳永逸。App 内 `AutoRefreshCookieManager` 每 28 分钟刷新（`1680000ms`，`URL_CODE=90000`），但那是 App 机制，H5 直调拿不到。
+- **修复**：新增 `tools/ensure_login.py`，workflow 在兑换前先跑它：
+  1. 用当前 state 查询一次，`000000` 则直接复用；
+  2. `500003` 则自动过天爱滑块 → relay 收码 → 填码登录 → 保存新 state；
+  3. 发生重登时 workflow 用 GitHub API 把新 state 写回同名 Secret，供下次复用。
+- 实测：用已过期的 6912 state 跑 `ensure_login.py`，attempt 1 过滑块、收码 `051504`、`has_sso=True`，新 state 查询 `000000`。**线上全自动闭环成立**。
+- 滑块脚本**必须**进 workflow——之前说「滑块只影响本地登录、线上兑换不依赖」是错的：登录态一过期，线上就卡在登录，滑块是必经环节。
+
+### 滑块算法通用性（通解性实测）
+
+- `tools/benchmark_slider.py` 用 12 张独立 captcha（缺口 x 从 132 到 488、y 从 9 到 198）测试：**8/12 通过，单次通过率 67%**。
+- 算法是通解（对任意缺口位置计算，不绑定特定图片）：拼图带 mask 模板匹配取最低分定缺口 + ease-out 人类轨迹。失败集中在缺口识别偏移或距离接近轨道上限（>242px）。
+- `login_with_slider.py` 有 10 次 attempt 循环，67% 单次通过率下 10 次内成功率 ≈ 99.98%，实战足够。
+- 必须每次 reload 页面取独立 captcha 重算，不能复用同一张图。
+
+### 代理
+
+- 本机 git push 直连 github.com:443 不稳定；代理 `127.0.0.1:10808` 可用，`127.0.0.1:7897` 不通。推送用 `HTTPS_PROXY=http://127.0.0.1:10808 git push`。
