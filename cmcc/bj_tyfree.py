@@ -321,6 +321,10 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
         return False
     page.wait_for_selector(SEL_SEND_CODE, timeout=30000)
     result.log("进入二次验证页")
+    # 12-14 成功记录：点确认到点发码间隔 8 秒。二次验证页的 crypto/WASM
+    # 需要时间初始化才能生成完整 token（成功 token ~400 字符，过早只有 ~90
+    # 字符会导致 sendDXSMS 400）。等 WASM 就绪再发码。
+    page.wait_for_timeout(9000)
 
     for attempt in range(1, 3):
         # #time 是普通 div，xvfb 下 Playwright click 可能被遮挡；用 JS click
