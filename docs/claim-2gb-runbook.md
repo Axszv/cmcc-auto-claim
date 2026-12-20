@@ -252,3 +252,33 @@ curl --ssl-no-revoke -sS -X POST \
 ### 代理
 
 - 本机 git push 直连 github.com:443 不稳定；代理 `127.0.0.1:10808` 可用，`127.0.0.1:7897` 不通。推送用 `HTTPS_PROXY=http://127.0.0.1:10808 git push`。
+
+## 18. 体验官 3GB 接入 Actions 全流程打通（2026-12-20）
+
+**线上 run `50595088601` 证明整条链路在 Linux runner 上跑通**。日志完整链路：
+patchright+chromium+xvfb 过瑞数 → OCR 图形验证码（第7次过）→ 发码 → relay 收 `762485` → 登录 → 点产品 → 识别到「本月已领取」弹窗。
+
+最终结果是 `already_claimed`（1203 在 12-14 已领），但这是账号客观状态，非技术问题。已把 `already_claimed` 改成返回码 0（跳过而非失败），下月自然真正领取。
+
+### 关键纠正（走了弯路）
+
+- **CDP 坑 12-14 就踩过**：README 第7条写明——原生 Playwright 400 白屏，patchright 抹掉 `Runtime.enable` 等 CDP 特征后 48 个 200；关键是 `launch_persistent_context` + **不能用 `page.route()`**（启用 CDP Fetch 域被瑞数抓到）。我之前误以为瑞数升级、改用 camoufox，是没仔细看 12-14 上下文。
+- **不是短信限流**：relay 历史里 14:43 有码 `842783`（用户手动那次），SmsForwarder 正常；线上那次收不到是偶发单次未下发。
+- **F12 白屏根因**：用户 HAR 显示 F12 打开时 `service.bj.10086.cn/nwt/portal/assets/js/*` 全 status=0，关掉 F12 立刻正常——瑞数检测开发者工具，印证 patchright（非 CDP）方向对。
+
+### 线上配置（bj-claim.yml）
+
+- `runs-on: ubuntu-latest` + `xvfb-run -a`（瑞数检测 headless，必须跑有头）
+- `--engine patchright --channel chromium`（本地 msedge、线上 chromium，两者都能过瑞数，实测 48 个 200）
+- 不注入 state：12-14 成功就是全新会话从头登录，复用 state 反而 body 空
+- 图形验证码：`cmcc/captcha.py` ddddocr 多尺度投票（1-5x）+ 安全求值，实测 `42+12`→54、`46-21`→25
+- 两段短信：relay + ts 基线跳过旧码，http_provider 带浏览器 UA
+
+### OCR 识别率
+
+实测单次约 30-50%（干扰线+字符粘连），靠 `claim_bj.py` 的 10 次重试兜底，线上第7次才过。识别错时多为读出多余字符（如 `28-197` 实为 `28-19`）。若后续要提升，可考虑 AntiCAP（YOLO+CRNN，但 Python ≤3.13 限制）或训练专用模型。
+
+### 最初目标最终状态
+
+- 网龄 2GB：领取 ✅ / 兑换 ✅ / 自动重登 ✅（全线上）
+- 体验官 3GB：领取链路 ✅（线上跑到结果弹窗），因 1203 本月已领返回跳过；下月自然月重置后应真正办理成功
