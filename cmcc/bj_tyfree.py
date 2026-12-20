@@ -220,7 +220,20 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) ->
         result.log(result.message)
         return False
 
-    page.wait_for_url(f"**/{SMS_PAGE.rsplit('/', 1)[-1]}**", timeout=30000)
+    # 点「开心收下」后跳二次验证页。用轮询代替严格 wait_for_url，
+    # 避免 URL 带查询参数或跳转慢时误超时。
+    sms_mark = SMS_PAGE.rsplit('/', 1)[-1]
+    for _ in range(30):
+        if sms_mark in page.url:
+            break
+        page.wait_for_timeout(1000)
+    if sms_mark not in page.url:
+        body = page.inner_text("body")[:400].replace("\n", " ")
+        result.stage = "to_sms_page"
+        result.message = f"点开心收下后未跳二次验证页 url={page.url[:120]} body={body}"
+        result.log(result.message)
+        _shot(page, out_dir, "fail_to_sms_page", result)
+        return False
     page.wait_for_selector(SEL_SEND_CODE, timeout=30000)
     result.log("进入二次验证页")
 
