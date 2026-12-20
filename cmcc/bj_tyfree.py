@@ -295,7 +295,16 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
     result.log("进入二次验证页")
 
     for attempt in range(1, 3):
-        page.click(SEL_SEND_CODE)
+        try:
+            page.click(SEL_SEND_CODE, timeout=10000)
+        except Exception as exc:
+            # 第二次时按钮可能在倒计时（disabled），等倒计时结束再点
+            result.log(f"获取验证码按钮暂不可点：{str(exc)[:80]}，等待重试")
+            page.wait_for_timeout(60000)
+            try:
+                page.click(SEL_SEND_CODE, timeout=10000)
+            except Exception:
+                continue
         page.wait_for_timeout(2000)
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
 
