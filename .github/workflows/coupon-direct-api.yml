@@ -41,7 +41,7 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: cmcc-coupon-direct-api
@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           python -m pip install -q --upgrade pip
-          python -m pip install -q cryptography playwright
+          python -m pip install -q cryptography playwright pynacl
           python -m playwright install --with-deps chromium
 
       - name: Restore login state
@@ -92,6 +92,41 @@ jobs:
           d = json.load(open('tools/coupon_center_state.json', encoding='utf-8'))
           print('state cookies', len(d.get('cookies', [])))
           PY
+
+      - name: Ensure login state valid
+        shell: bash
+        env:
+          PHONE: ${{ github.event.inputs.phone }}
+          RELAY_TOKEN: ${{ github.event.inputs.relay_token || secrets.RELAY_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STATE_SECRET: ${{ github.event.inputs.state_secret }}
+        run: |
+          set -euxo pipefail
+          # 查询一次验证登录态；失效则用天爱滑块 + relay 收码自动重登
+          python tools/ensure_login.py --phone "$PHONE" --out tools/coupon_center_state.json
+          # 若发生了重登，把新 state 写回同名 Secret 供下次复用
+          if [ -f .ensure_login_refreshed ]; then
+            python - <<'PY'
+            import base64, json, os, urllib.request
+            from nacl.public import PublicKey, SealedBox
+            token = os.environ["GH_TOKEN"]
+            repo = os.environ.get("GITHUB_REPOSITORY", "Axszv/cmcc-auto-claim")
+            name = os.environ.get("STATE_SECRET") or "COUPON_STATE_JSON"
+            H = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "User-Agent": "workbuddy", "Content-Type": "application/json"}
+            key = json.load(urllib.request.urlopen(urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/actions/secrets/public-key", headers=H), timeout=20))
+            value = open("tools/coupon_center_state.json", encoding="utf-8").read()
+            box = SealedBox(PublicKey(base64.b64decode(key["key"])))
+            enc = base64.b64encode(box.encrypt(value.encode())).decode()
+            body = json.dumps({"encrypted_value": enc, "key_id": key["key_id"]}).encode()
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/actions/secrets/{name}",
+                data=body, headers=H, method="PUT")
+            with urllib.request.urlopen(req, timeout=20) as r:
+                print("secret refreshed", name, r.status)
+            PY
+          fi
 
       - name: Redeem coupon
         shell: bash

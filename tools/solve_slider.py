@@ -52,51 +52,56 @@ def human_drag(page, sx, sy, distance):
     page.mouse.up()
 
 
-checks = []
-with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True)
-    ctx = browser.new_context(user_agent=UA, viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True)
-    page = ctx.new_page()
-    page.on("response", lambda r: checks.append((r.url.split("login.10086.cn")[-1], r.text()[:200]))
-            if r.url.rstrip("/").endswith("/check") and "checkUid" not in r.url else None)
+def main():
+    checks = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        ctx = browser.new_context(user_agent=UA, viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True)
+        page = ctx.new_page()
+        page.on("response", lambda r: checks.append((r.url.split("login.10086.cn")[-1], r.text()[:200]))
+                if r.url.rstrip("/").endswith("/check") and "checkUid" not in r.url else None)
 
-    page.goto(URL, wait_until="domcontentloaded", timeout=90000)
-    page.wait_for_selector("#p_phone", timeout=30000)
-    page.fill("#p_phone", PHONE)
+        page.goto(URL, wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_selector("#p_phone", timeout=30000)
+        page.fill("#p_phone", PHONE)
 
-    for attempt in range(8):
-        page.click("#getSMSpwd")
-        page.wait_for_timeout(2500)
-        if page.locator("#tianai-captcha").count() == 0:
-            print("no slider", flush=True)
-            break
-        d = page.evaluate("""() => ({
-            bg: document.querySelector('#tianai-captcha-slider-bg-img')?.src||'',
-            piece: document.querySelector('#tianai-captcha-slider-move-img')?.src||'',
-            bgW: document.querySelector('#tianai-captcha-slider-bg-img')?.getBoundingClientRect().width||300
-        })""")
-        if not d["bg"]:
-            continue
-        bg = cv2.imdecode(np.frombuffer(base64.b64decode(d["bg"].split(",", 1)[1]), np.uint8), cv2.IMREAD_COLOR)
-        piece = cv2.imdecode(np.frombuffer(base64.b64decode(d["piece"].split(",", 1)[1]), np.uint8), cv2.IMREAD_UNCHANGED)
-        hit = find_gap(bg, piece)
-        if not hit:
-            continue
-        gx, gy, x0, y0, score = hit
-        scale = d["bgW"] / bg.shape[1]
-        distance = (gx - x0) * scale
-        print(f"attempt {attempt}: gap=({gx},{gy}) x0={x0} y0={y0} score={score:.3f} dist={distance:.1f}", flush=True)
-        if distance <= 0 or distance > 250:
-            print("  invalid distance, retry", flush=True)
-            continue
-        btn = page.locator("#tianai-captcha-slider-move-btn")
-        box = btn.bounding_box()
-        sx, sy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        human_drag(page, sx, sy, distance)
-        page.wait_for_timeout(2500)
-        for u, body in checks[-2:]:
-            print("  check", body, flush=True)
-        if '"success":true' in body or '"code":0' in body or '"code":200' in body:
-            print("SLIDER PASSED", flush=True)
-            break
-    browser.close()
+        for attempt in range(8):
+            page.click("#getSMSpwd")
+            page.wait_for_timeout(2500)
+            if page.locator("#tianai-captcha").count() == 0:
+                print("no slider", flush=True)
+                break
+            d = page.evaluate("""() => ({
+                bg: document.querySelector('#tianai-captcha-slider-bg-img')?.src||'',
+                piece: document.querySelector('#tianai-captcha-slider-move-img')?.src||'',
+                bgW: document.querySelector('#tianai-captcha-slider-bg-img')?.getBoundingClientRect().width||300
+            })""")
+            if not d["bg"]:
+                continue
+            bg = cv2.imdecode(np.frombuffer(base64.b64decode(d["bg"].split(",", 1)[1]), np.uint8), cv2.IMREAD_COLOR)
+            piece = cv2.imdecode(np.frombuffer(base64.b64decode(d["piece"].split(",", 1)[1]), np.uint8), cv2.IMREAD_UNCHANGED)
+            hit = find_gap(bg, piece)
+            if not hit:
+                continue
+            gx, gy, x0, y0, score = hit
+            scale = d["bgW"] / bg.shape[1]
+            distance = (gx - x0) * scale
+            print(f"attempt {attempt}: gap=({gx},{gy}) x0={x0} y0={y0} score={score:.3f} dist={distance:.1f}", flush=True)
+            if distance <= 0 or distance > 250:
+                print("  invalid distance, retry", flush=True)
+                continue
+            btn = page.locator("#tianai-captcha-slider-move-btn")
+            box = btn.bounding_box()
+            sx, sy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            human_drag(page, sx, sy, distance)
+            page.wait_for_timeout(2500)
+            for u, body in checks[-2:]:
+                print("  check", body, flush=True)
+            if '"success":true' in body or '"code":0' in body or '"code":200' in body:
+                print("SLIDER PASSED", flush=True)
+                break
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
