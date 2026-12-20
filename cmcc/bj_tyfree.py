@@ -178,7 +178,7 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
     send_status: list[int] = []
 
     def _on_resp(resp):
-        if "sendDXSMS" in resp.url or "checkDxCode" in resp.url:
+        if any(k in resp.url for k in ("sendDXSMS", "checkDxCode", "keys/v1.0/get")):
             try:
                 body = resp.text()[:300]
             except Exception:
@@ -349,12 +349,17 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             result.log(f"发码后页面: {after}")
         except Exception:
             pass
-        # 抓发码相关请求，定位 400 来源
+        # 抓所有 portal-bff 请求，定位 keys/get 是否被调用（12-14 成功时
+        # sendDXSMS 前有 2 次 keys/v1.0/get，用于生成 WASM token）
         try:
             net = page.evaluate("""() => (performance.getEntriesByType('resource')||[])
-                .filter(e => /sms|code|captcha|send/i.test(e.name))
-                .slice(-8).map(e => e.name.slice(0,160))""")
-            result.log(f"发码请求: {json.dumps(net, ensure_ascii=False)[:500]}")
+                .filter(e => /portal-bff|bj_sdc_load|getJtchannel/i.test(e.name))
+                .slice(-15).map(e => {
+                    const u = e.name;
+                    const m = u.match(/\\/portal-bff\\/api\\/[^?]+/);
+                    return (m ? m[0] : u.split('/').pop().slice(0,40)) + ' ' + u.split('XEbtxIBt=')[1]?.slice(0,20);
+                })""")
+            result.log(f"bff请求: {json.dumps(net, ensure_ascii=False)[:800]}")
         except Exception:
             pass
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")

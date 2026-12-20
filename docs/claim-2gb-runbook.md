@@ -335,3 +335,28 @@ GET https://service.bj.10086.cn/nwt/portal-bff/api/mtsms/v1.0/sendDXSMS?XEbtxIBt
 2. 家宽出口代理：给 Actions 配住宅代理 IP 再试 sendDXSMS；
 3. 反向工程 token 生成算法（WASM），成本高。
 网龄 2GB 全链路已线上跑通，不受此影响。
+
+## 21. 换号 + 本机复现实验结论（2026-12-20 晚）
+
+用户要求本机用同环境同操作复现、换号再试。结果：
+
+| 实验 | 环境 | sendDXSMS |
+|---|---|---|
+| 6912 线上 | Linux+Edge+patchright | 400 |
+| 8743 线上 probe | Linux+Edge+patchright | 400 |
+| 8743 本机 probe | Windows+Edge+patchright（家宽） | 400 |
+
+**排除**：号码限流、数据中心 IP、浏览器类型、Edge/chromium、页面导航方式、按钮点击、relay。三个号 + 本机全 400。
+
+**请求序列对比（12-14 成功 vs 现在失败）完全一致**：
+```
+keys/v1.0/get ×2 → needLoginPublic/getJtchannel → common/getChannelSource
+→ bj_sdc_load.js → sendDXSMS
+```
+所有前置请求都正常调用，keys/get 也调用了 2 次。差异只在 sendDXSMS 的 `XEbtxIBt` token 加密内容：
+- 12-14 成功：248 字符
+- 现在失败：83 字符
+
+**结论**：这是瑞数 WASM 加密层对自动化环境的对抗（token 由 WASM 基于浏览器运行时环境生成，自动化环境下生成残缺）。HTTP 请求序列层面无法区分/伪造。
+
+新增 `--probe` 模式和 workflow probe 输入：走到二次验证页点发码后即停，绝不领取，用于安全诊断。
