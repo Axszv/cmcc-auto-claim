@@ -235,8 +235,16 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
         return False
     if state == "ok":
         page.wait_for_timeout(1500)
-        # 弹窗右上角有关闭 X（也是 .ik 类），.ik.ik4 可能命中 X 而非
-        # 「开心收下」——点了只关弹窗不跳转。优先按文本定位确认按钮。
+        # dump 弹窗区域 HTML，便于定位「开心收下」真实选择器
+        try:
+            modal_html = page.evaluate("""() => {
+                const e = document.querySelector('.twoPop') || document.querySelector('[class*=modal]');
+                return e ? e.outerHTML.slice(0, 3000) : 'no modal';
+            }""")
+            result.log(f"弹窗HTML: {modal_html[:600]}")
+        except Exception:
+            pass
+        # 优先按 DOM 文本定位（Playwright text= 在无中文字体环境可能失效）
         confirmed = False
         for sel in ("text=开心收下", "text=立即领取", "text=确认", "text=确定"):
             loc = page.locator(sel)
