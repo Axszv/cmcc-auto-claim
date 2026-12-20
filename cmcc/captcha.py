@@ -53,6 +53,8 @@ def normalize_expression(text: str) -> str:
     s = s.split("=")[0]
     # 只保留数字与运算符
     s = re.sub(r"[^0-9+\-*/()]", "", s)
+    # 去掉数字前导零：Python 不允许 07 这种字面量（ast.parse 会 SyntaxError）
+    s = re.sub(r"(?<!\d)0+(\d)", r"\1", s)
     return s
 
 
