@@ -37,15 +37,26 @@ def make_sms_provider(mode: str, url: str):
 
     def http_provider(label: str, timeout: int) -> str:
         print(f"\n>>> 等待「{label}」从 {url} 推送…", flush=True)
+        # 启动时先记一次 relay 最新 ts，只接受之后到达的码，避免拿到旧码
+        baseline = 0
+        try:
+            with urllib.request.urlopen(url, timeout=8) as resp:
+                first = json.loads(resp.read().decode("utf-8", "ignore"))
+                baseline = int(first.get("ts") or 0)
+        except Exception:
+            pass
+        print(f"    baseline ts={baseline}", flush=True)
         deadline = time.time() + timeout
-        seen = set()
         while time.time() < deadline:
             try:
                 with urllib.request.urlopen(url, timeout=8) as resp:
                     raw = resp.read().decode("utf-8", "ignore").strip()
+                data = json.loads(raw) if raw.startswith("{") else {}
+                ts = int(data.get("ts") or 0)
                 code = extract_code(raw)
-                if code and code not in seen:
-                    print(f"    收到：{code}", flush=True)
+                # 有 ts 时必须严格大于基线；没有 ts 的旧接口退回只认 4/6 位码
+                if code and (ts > baseline if baseline and ts else True):
+                    print(f"    收到：{code} ts={ts}", flush=True)
                     return code
             except Exception as exc:
                 print(f"    [warn] 拉取失败：{exc}", flush=True)
@@ -137,6 +148,8 @@ def main() -> int:
             "viewport": {"width": 1280, "height": 900},
             "locale": "zh-CN",
             "timezone_id": "Asia/Shanghai",
+            # 移动端 UA + 卡券登录态可过瑞数 WAF（2026-12-20 实测）
+            "user_agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
         }
         if state_path.exists():
             ctx_kwargs["storage_state"] = str(state_path)

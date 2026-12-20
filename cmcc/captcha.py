@@ -1,0 +1,109 @@
+"""图形算术验证码识别：ddddocr 识别表达式 + 安全求值。
+
+复用开源库 ddddocr（MIT，离线 ONNX），不自己训练模型。
+实测样本 tools/out/captcha.png（42+12，带干扰线）识别为 '42+12'。
+
+用法：
+    from cmcc.captcha import solve_math_captcha
+    answer = solve_math_captcha(Path("captcha.png"))   # -> "54"
+"""
+from __future__ import annotations
+
+import ast
+import operator
+import re
+from pathlib import Path
+
+_OCR = None
+_ALLOWED = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+
+def _get_ocr():
+    global _OCR
+    if _OCR is None:
+        import ddddocr
+        _OCR = ddddocr.DdddOcr(show_ad=False)
+    return _OCR
+
+
+def normalize_expression(text: str) -> str:
+    """把 OCR 结果归一化为可安全求值的算术表达式。"""
+    s = (text or "").strip()
+    # 常见 OCR 混淆：字母 o/O 当 0，l/I 当 1；中文运算符
+    s = s.translate(str.maketrans({
+        "O": "0", "o": "0", "D": "0",
+        "I": "1", "l": "1", "L": "1",
+        "S": "5", "s": "5",
+        "B": "8",
+        "×": "*", "x": "*", "X": "*", "·": "*",
+        "÷": "/", "－": "-", "—": "-", "–": "-",
+        "＋": "+", "＝": "=", "?": "", "？": "",
+        " ": "", "\n": "", "\t": "",
+    }))
+    # 去掉等号及其后内容（如 "42+12=?"）
+    s = s.split("=")[0]
+    # 只保留数字与运算符
+    s = re.sub(r"[^0-9+\-*/()]", "", s)
+    return s
+
+
+def safe_eval(expr: str) -> int | None:
+    """只求值数字与四则运算，拒绝任何其它语法。"""
+    if not expr or not re.fullmatch(r"[0-9+\-*/()]+", expr):
+        return None
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        return None
+
+    def _eval(node):
+        if isinstance(node, ast.Expression):
+            return _eval(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED:
+            return _ALLOWED[type(node.op)](_eval(node.operand))
+        if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED:
+            left, right = _eval(node.left), _eval(node.right)
+            if type(node.op) is ast.Div and right == 0:
+                raise ZeroDivisionError
+            return _ALLOWED[type(node.op)](left, right)
+        raise ValueError(f"unsupported node: {type(node).__name__}")
+
+    try:
+        value = _eval(tree)
+    except Exception:
+        return None
+    if value is None or isinstance(value, complex):
+        return None
+    # 算术验证码答案通常是整数
+    if isinstance(value, float):
+        if abs(value - round(value)) > 1e-6:
+            return None
+        value = round(value)
+    return int(value)
+
+
+def solve_math_captcha(path: str | Path) -> str:
+    """识别图片里的算术题，返回答案字符串；失败返回空串。"""
+    raw = Path(path).read_bytes()
+    text = _get_ocr().classification(raw)
+    expr = normalize_expression(text)
+    value = safe_eval(expr)
+    print(f"[captcha] ocr={text!r} expr={expr!r} answer={value}", flush=True)
+    return str(value) if value is not None else ""
+
+
+if __name__ == "__main__":
+    import sys
+    for p in sys.argv[1:]:
+        print(p, "->", solve_math_captcha(p))
