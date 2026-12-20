@@ -220,10 +220,24 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
         result.log(result.message)
         return False
     if state == "ok":
-        # 12-14 成功记录（290_go）用的是 page.click(".twoPop .ik.ik4")——
-        # Playwright 会自动滚动到元素中心精确点击，比手算鼠标坐标更准。
-        btn = page.locator(SEL_POPUP_OK).first
-        btn.click()
+        page.wait_for_timeout(1500)
+        # 弹窗右上角有关闭 X（也是 .ik 类），.ik.ik4 可能命中 X 而非
+        # 「开心收下」——点了只关弹窗不跳转。优先按文本定位确认按钮。
+        confirmed = False
+        for sel in ("text=开心收下", "text=立即领取", "text=确认", "text=确定"):
+            loc = page.locator(sel)
+            try:
+                if loc.count() and loc.first.is_visible():
+                    loc.first.click(timeout=10000)
+                    confirmed = True
+                    result.log(f"点击弹窗按钮：{sel}")
+                    break
+            except Exception:
+                continue
+        if not confirmed:
+            btn = page.locator(SEL_POPUP_OK).first
+            btn.click(timeout=10000)
+            result.log("按 class 点击弹窗按钮 .twoPop .ik.ik4")
     elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
         result.stage = "popup"
