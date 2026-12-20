@@ -322,7 +322,7 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
             pass
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
 
-        code = sms_provider("办理验证码（短信②）", 240)
+        code = sms_provider("办理验证码（短信②）", 60)
         if not code:
             continue
 
