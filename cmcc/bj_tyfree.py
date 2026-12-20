@@ -161,8 +161,37 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) ->
 
     result.log(f"点击产品：{name}")
     first.click()
-    page.wait_for_selector(SEL_POPUP_OK, timeout=15000)
-    page.click(SEL_POPUP_OK)
+    # 12-14 实测：第一次点击常常只是激活页面（URL 加 ssotouch2017=0），
+    # 需要再点一次才出弹窗。两条路径都接受：跳验证页 或 弹确认窗。
+    for attempt in range(3):
+        for _ in range(8):
+            if SMS_PAGE.rsplit('/', 1)[-1] in page.url:
+                break
+            if page.locator(SEL_POPUP_OK).count():
+                break
+            page.wait_for_timeout(1000)
+        if SMS_PAGE.rsplit('/', 1)[-1] in page.url or page.locator(SEL_POPUP_OK).count():
+            break
+        if attempt < 2:
+            result.log("首次点击无反应，用 JS 再点一次产品卡片")
+            # 12-14 实测：二次点击用 JS click 绕过遮挡/可见性检查
+            clicked = page.evaluate("""() => {
+                const el = document.querySelector('.prize-item');
+                if (!el) return false;
+                el.click();
+                return true;
+            }""")
+            if not clicked:
+                result.log("JS 点击也没找到产品卡片")
+                break
+    if page.locator(SEL_POPUP_OK).count():
+        page.click(SEL_POPUP_OK)
+    else:
+        body = page.inner_text("body")[:300].replace("\n", " ")
+        result.stage = "popup"
+        result.message = f"点击后既没跳验证页也没弹窗 url={page.url[:100]} body={body}"
+        result.log(result.message)
+        return False
 
     page.wait_for_url(f"**/{SMS_PAGE.rsplit('/', 1)[-1]}**", timeout=30000)
     page.wait_for_selector(SEL_SEND_CODE, timeout=30000)
@@ -222,7 +251,10 @@ def run(page, phone: str, out_dir: Path,
 
     print("[2/3] 登录", flush=True)
     has_login_form = page.locator(SEL_PHONE).count() > 0
-    if "tyFreeProPage" not in page.url or has_login_form:
+    # 注意：登录页 URL 的 backUrl 参数里也含 "tyFreeProPage"，
+    # 不能只看 URL 字符串，必须看是否有登录表单 / 是否真在活动主页。
+    on_activity = page.url.rstrip("/").endswith("tyFreeProPage") and not has_login_form
+    if not on_activity:
         if not _login(page, phone, result, out_dir, captcha_solver, sms_provider):
             _shot(page, out_dir, "fail_login", result)
             return result
