@@ -244,22 +244,21 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
             result.log(f"弹窗HTML: {modal_html[:600]}")
         except Exception:
             pass
-        # 优先按 DOM 文本定位（Playwright text= 在无中文字体环境可能失效）
-        confirmed = False
-        for sel in ("text=开心收下", "text=立即领取", "text=确认", "text=确定"):
-            loc = page.locator(sel)
-            try:
-                if loc.count() and loc.first.is_visible():
-                    loc.first.click(timeout=10000)
-                    confirmed = True
-                    result.log(f"点击弹窗按钮：{sel}")
-                    break
-            except Exception:
-                continue
-        if not confirmed:
-            btn = page.locator(SEL_POPUP_OK).first
-            btn.click(timeout=10000)
-            result.log("按 class 点击弹窗按钮 .twoPop .ik.ik4")
+        # 弹窗按钮是空 div（文字是 CSS 背景图），text= 选择器匹配不到。
+        # 12-14 成功记录用 page.click('.twoPop .ik.ik4')，但 xvfb 下
+        # 页面有滚动条，Playwright 点击可能被遮挡。改用 JS 直接派发 click，
+        # Vue 事件绑在这个 div 上，el.click() 能触发。
+        clicked = page.evaluate("""() => {
+            const el = document.querySelector('.twoPop .success-modal-body .ik.ik4');
+            if (!el) return false;
+            el.click();
+            return true;
+        }""")
+        if clicked:
+            result.log("JS 点击弹窗确认按钮 .ik.ik4")
+        else:
+            page.locator(SEL_POPUP_OK).first.click(timeout=10000)
+            result.log("Playwright 点击弹窗确认按钮 .ik.ik4")
     elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
         result.stage = "popup"
