@@ -127,6 +127,8 @@ def main() -> int:
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--state", default=str(ROOT / ".bj_state.json"), help="登录态缓存文件")
     parser.add_argument("--out", default=str(ROOT / "artifacts"))
+    parser.add_argument("--probe", action="store_true",
+                        help="探测模式：走到二次验证页点发码，记录 sendDXSMS 状态后停止，绝不领取")
     args = parser.parse_args()
 
     if not args.phone:
@@ -147,7 +149,8 @@ def main() -> int:
     def run_on(context, page):
         page.set_default_timeout(20000)
         try:
-            return bj_tyfree.run(page, args.phone, out_dir, captcha_solver, sms_provider)
+            return bj_tyfree.run(page, args.phone, out_dir, captcha_solver, sms_provider,
+                                 probe=args.probe)
         finally:
             bj_tyfree.save_state(context, state_path)
 
@@ -174,6 +177,8 @@ def main() -> int:
         with sync_playwright() as p:
             context = p.chromium.launch_persistent_context(**launch_kwargs)
             page = context.pages[0] if context.pages else context.new_page()
+            # 注意：不能用 page.route()——会启用 CDP Fetch 域被瑞数抓到白屏。
+            # 12-14 成功正是因为没在体验官页用 route（README 第7条）。
             result = run_on(context, page)
             context.close()
     elif args.engine == "camoufox":

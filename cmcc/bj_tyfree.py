@@ -172,8 +172,11 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
     return True
 
 
-def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], out_dir: Path) -> bool:
+def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
+           out_dir: Path, probe: bool = False) -> bool:
     # 抓 sendDXSMS 的响应体，定位 400 的具体原因
+    send_status: list[int] = []
+
     def _on_resp(resp):
         if "sendDXSMS" in resp.url or "checkDxCode" in resp.url:
             try:
@@ -181,6 +184,8 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
             except Exception:
                 body = "<unreadable>"
             result.log(f"[net] {resp.status} {resp.url.split('/')[-1][:40]} body={body}")
+            if "sendDXSMS" in resp.url:
+                send_status.append(resp.status)
     try:
         page.on("response", _on_resp)
     except Exception:
@@ -354,6 +359,16 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
             pass
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
 
+        if probe:
+            # 探测模式：只验证 sendDXSMS 是否 200/400，不收码、不填码、
+            # 不点确认订购（绝不真正领取）。
+            status = send_status[-1] if send_status else "无响应"
+            result.stage = f"probe_send_status={status}"
+            result.message = f"探测模式：sendDXSMS 状态={status}（未领取）"
+            result.log(result.message)
+            _shot(page, out_dir, "probe_sms_page", result)
+            return status == 200
+
         code = sms_provider("办理验证码（短信②）", 60)
         if not code:
             continue
@@ -382,7 +397,7 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
 def run(page, phone: str, out_dir: Path,
         captcha_solver: Callable[[Path], str],
         sms_provider: Callable[[str, int], str],
-        keep_open: bool = False) -> FlowResult:
+        keep_open: bool = False, probe: bool = False) -> FlowResult:
     out_dir.mkdir(parents=True, exist_ok=True)
     result = FlowResult()
 
@@ -412,7 +427,7 @@ def run(page, phone: str, out_dir: Path,
         result.log("已有登录态，跳过登录")
 
     print("[3/3] 领取", flush=True)
-    result.ok = _claim(page, result, sms_provider, out_dir)
+    result.ok = _claim(page, result, sms_provider, out_dir, probe=probe)
     _shot(page, out_dir, "ok" if result.ok else f"fail_{result.stage or 'claim'}", result)
     return result
 
