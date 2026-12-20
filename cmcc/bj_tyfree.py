@@ -312,6 +312,14 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
             result.log(f"发码后页面: {after}")
         except Exception:
             pass
+        # 抓发码相关请求，定位 400 来源
+        try:
+            net = page.evaluate("""() => (performance.getEntriesByType('resource')||[])
+                .filter(e => /sms|code|captcha|send/i.test(e.name))
+                .slice(-8).map(e => e.name.slice(0,160))""")
+            result.log(f"发码请求: {json.dumps(net, ensure_ascii=False)[:500]}")
+        except Exception:
+            pass
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
 
         code = sms_provider("办理验证码（短信②）", 240)
