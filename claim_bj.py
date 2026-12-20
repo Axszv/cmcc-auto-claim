@@ -127,6 +127,8 @@ def main() -> int:
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--state", default=str(ROOT / ".bj_state.json"), help="登录态缓存文件")
     parser.add_argument("--out", default=str(ROOT / "artifacts"))
+    parser.add_argument("--profile", default="",
+                        help="浏览器 profile 目录（留空按手机号隔离）")
     parser.add_argument("--probe", action="store_true",
                         help="探测模式：走到二次验证页点发码，记录 sendDXSMS 状态后停止，绝不领取")
     args = parser.parse_args()
@@ -165,7 +167,7 @@ def main() -> int:
         # 按手机号隔离 profile：否则多号共用登录态，
         # 用 6912 跑时会带着 1203 的 cookie，误判成"本月已领"。
         # 命名 browser-profile 而非 edge-profile：线上用的是 chromium channel。
-        profile_dir = ROOT / f".browser-profile-{args.phone}"
+        profile_dir = Path(args.profile) if args.profile else ROOT / f".browser-profile-{args.phone}"
         launch_kwargs: dict = {
             "user_data_dir": str(profile_dir),
             "headless": args.headless,

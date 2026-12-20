@@ -110,6 +110,12 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
         answer = captcha_solver(img)
         if not answer:
             result.log(f"第 {attempt} 次：没拿到图形验证码答案")
+            # 刷新验证码（否则一直读同一张图）
+            try:
+                page.click(SEL_CAPTCHA_IMG, timeout=3000)
+                page.wait_for_timeout(1200)
+            except Exception:
+                pass
             continue
         page.fill(SEL_CAPTCHA_INPUT, answer)
         page.click(SEL_GET_PWD)
@@ -178,14 +184,41 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
     send_status: list[int] = []
 
     def _on_resp(resp):
+        if "portal-bff" in resp.url and "keys/v1.0/get" not in resp.url:
+            path = resp.url.split("/portal-bff/")[-1].split("?")[0]
+            result.log(f"[bff] {resp.status} {path[:90]}")
         if any(k in resp.url for k in ("sendDXSMS", "checkDxCode", "keys/v1.0/get")):
+            tok = resp.url.split("XEbtxIBt=")[-1].split("&")[0] if "XEbtxIBt=" in resp.url else ""
             try:
                 body = resp.text()[:300]
             except Exception:
                 body = "<unreadable>"
-            result.log(f"[net] {resp.status} {resp.url.split('/')[-1][:40]} body={body}")
+            result.log(f"[net] {resp.status} {resp.url.split('/')[-1].split('?')[0][:40]} toklen={len(tok)} body={body[:200]}")
             if "sendDXSMS" in resp.url:
                 send_status.append(resp.status)
+                try:
+                    raw = resp.body()
+                    result.log(f"[net] sendDXSMS raw body({len(raw)}): {raw[:200]!r}")
+                except Exception as exc:
+                    result.log(f"[net] sendDXSMS raw body err: {str(exc)[:80]}")
+                try:
+                    rh = {k.lower(): v[:100] for k, v in resp.headers.items()
+                          if k.lower() not in ("set-cookie",)}
+                    result.log(f"[net] sendDXSMS 响应头: {json.dumps(rh, ensure_ascii=False)[:500]}")
+                except Exception:
+                    pass
+                # 抓完整请求头/cookie 对比 12-14 成功记录
+                try:
+                    hdrs = {k.lower(): v for k, v in resp.request.headers.items()}
+                    keep = {k: v[:120] for k, v in hdrs.items() if k not in ("accept-encoding",)}
+                    result.log(f"[net] sendDXSMS 请求头: {json.dumps(keep, ensure_ascii=False)[:900]}")
+                except Exception:
+                    pass
+                try:
+                    ck = [c["name"] for c in (page.context.cookies() or [])]
+                    result.log(f"[net] cookies: {ck}")
+                except Exception:
+                    pass
     try:
         page.on("response", _on_resp)
     except Exception:
@@ -255,7 +288,7 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
         return None
 
     for attempt in range(3):
-        for _ in range(8):
+        for _ in range(12):
             if popup_state():
                 break
             page.wait_for_timeout(1000)
@@ -278,7 +311,9 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
         result.log(result.message)
         return False
     if state == "ok":
-        page.wait_for_timeout(1500)
+        # 12-14 实测节奏：弹窗出现后约 20 秒才点「开心收下」。
+        # 放慢节奏以避开瑞数的行为检测（点击间隔过短可能被判自动化）。
+        page.wait_for_timeout(20000)
         # dump 弹窗区域 HTML，便于定位「开心收下」真实选择器
         try:
             modal_html = page.evaluate("""() => {
@@ -289,20 +324,17 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
         except Exception:
             pass
         # 弹窗按钮是空 div（文字是 CSS 背景图），text= 选择器匹配不到。
-        # 12-14 成功记录用 page.click('.twoPop .ik.ik4')，但 xvfb 下
-        # 页面有滚动条，Playwright 点击可能被遮挡。改用 JS 直接派发 click，
-        # Vue 事件绑在这个 div 上，el.click() 能触发。
-        clicked = page.evaluate("""() => {
-            const el = document.querySelector('.twoPop .success-modal-body .ik.ik4');
-            if (!el) return false;
-            el.click();
-            return true;
-        }""")
-        if clicked:
-            result.log("JS 点击弹窗确认按钮 .ik.ik4")
-        else:
-            page.locator(SEL_POPUP_OK).first.click(timeout=10000)
-            result.log("Playwright 点击弹窗确认按钮 .ik.ik4")
+        # 12-14 成功用 Playwright 真实点击；JS el.click() 的 isTrusted=false
+        # 会被瑞数标记。force=True 跳过可见性等待，仍是真实事件。
+        try:
+            page.locator(SEL_POPUP_OK).first.click(timeout=8000, force=True)
+            result.log("真实点击弹窗确认按钮 .ik.ik4（force）")
+        except Exception as exc:
+            result.log(f"force click 弹窗按钮失败：{str(exc)[:80]}，改用 JS click")
+            page.evaluate("""() => {
+                const el = document.querySelector('.twoPop .success-modal-body .ik.ik4');
+                if (el) el.click();
+            }""")
     elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
         result.stage = "popup"
@@ -332,16 +364,25 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
     page.wait_for_timeout(9000)
 
     for attempt in range(1, 3):
-        # #time 是普通 div，xvfb 下 Playwright click 可能被遮挡；用 JS click
-        clicked = page.evaluate("""() => {
-            const el = document.querySelector('#time');
-            if (!el) return false;
-            el.click();
-            return true;
-        }""")
-        if not clicked:
-            result.log("找不到 #time 获取验证码按钮")
-            continue
+        # 12-14 成功记录（cmd: {"action":"click","selector":"#time"}）用的是
+        # Playwright 真实点击（isTrusted=true）。JS el.click() 的 isTrusted=false
+        # 会让瑞数生成残缺 token（83 字符 vs 成功 248 字符）→ sendDXSMS 400。
+        # force=True 跳过可见性/稳定性等待（xvfb 下会超时），但仍是真实事件。
+        try:
+            page.locator(SEL_SEND_CODE).first.click(timeout=8000, force=True)
+            result.log("真实点击 #time 获取验证码（force）")
+        except Exception as exc:
+            result.log(f"force click 失败：{str(exc)[:80]}，改用鼠标坐标")
+            try:
+                box = page.locator(SEL_SEND_CODE).first.bounding_box(timeout=5000)
+                if box:
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                    result.log("鼠标坐标点击 #time")
+                else:
+                    result.log("找不到 #time 坐标")
+                    continue
+            except Exception:
+                continue
         page.wait_for_timeout(2000)
         # 点击后 dump 页面文本，确认按钮是否变成倒计时（如"60s后重发"）
         try:
@@ -349,17 +390,19 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             result.log(f"发码后页面: {after}")
         except Exception:
             pass
-        # 抓所有 portal-bff 请求，定位 keys/get 是否被调用（12-14 成功时
-        # sendDXSMS 前有 2 次 keys/v1.0/get，用于生成 WASM token）
+        # 抓所有 portal-bff 请求路径（去重），对比 12-14 成功链路
+        # （含 InitTYProData / compositeCommit / keys/get 等）
         try:
-            net = page.evaluate("""() => (performance.getEntriesByType('resource')||[])
-                .filter(e => /portal-bff|bj_sdc_load|getJtchannel/i.test(e.name))
-                .slice(-15).map(e => {
-                    const u = e.name;
-                    const m = u.match(/\\/portal-bff\\/api\\/[^?]+/);
-                    return (m ? m[0] : u.split('/').pop().slice(0,40)) + ' ' + u.split('XEbtxIBt=')[1]?.slice(0,20);
-                })""")
-            result.log(f"bff请求: {json.dumps(net, ensure_ascii=False)[:800]}")
+            net = page.evaluate("""() => {
+                const seen = new Set();
+                const out = [];
+                for (const e of (performance.getEntriesByType('resource')||[])) {
+                    const m = e.name.match(/\\/portal-bff\\/api\\/([^?]+)/);
+                    if (m && !seen.has(m[1])) { seen.add(m[1]); out.push(m[1]); }
+                }
+                return out;
+            }""")
+            result.log(f"bff全部路径: {json.dumps(net, ensure_ascii=False)[:900]}")
         except Exception:
             pass
         result.log(f"办理验证码已发送（短信②，第 {attempt} 次）")
