@@ -173,6 +173,18 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
 
 
 def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], out_dir: Path) -> bool:
+    # 抓 sendDXSMS 的响应体，定位 400 的具体原因
+    def _on_resp(resp):
+        if "sendDXSMS" in resp.url or "checkDxCode" in resp.url:
+            try:
+                body = resp.text()[:300]
+            except Exception:
+                body = "<unreadable>"
+            result.log(f"[net] {resp.status} {resp.url.split('/')[-1][:40]} body={body}")
+    try:
+        page.on("response", _on_resp)
+    except Exception:
+        pass
     try:
         page.wait_for_selector(SEL_PRIZE_ITEM, timeout=30000)
     except Exception:
