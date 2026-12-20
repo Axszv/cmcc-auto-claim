@@ -184,15 +184,17 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
         return False
 
     result.log(f"点击产品：{name}")
-    # 12-14 成功记录（记录器 step 14-17）：登录成功后是重新 navigate
-    # 到 tyFreeProPage 再点产品，而不是直接用登录回跳的页面。
-    # 登录回跳页的 Vue 事件可能未完全绑定，reload 一次更稳。
-    page.reload(wait_until="domcontentloaded", timeout=60000)
+    # 12-14 成功记录（记录器 step 14-17）：登录成功后是 navigate 到
+    # 新标签页再 navigate 回 tyFreeProPage，而不是 reload。
+    # 注意：不能直接 page.reload()——会破坏 sendDXSMS 的 WASM 加密 token，
+    # 导致二次验证页点"获取验证码"返回 400。
+    page.goto("about:blank", wait_until="domcontentloaded", timeout=30000)
+    page.goto(ACTIVITY_URL, wait_until="domcontentloaded", timeout=90000)
     page.wait_for_timeout(3000)
     items = page.query_selector_all(SEL_PRIZE_ITEM)
     if not items:
         result.stage = "claim"
-        result.message = "reload 后产品卡片消失"
+        result.message = "重新导航后产品卡片消失"
         return False
     first = items[0]
     first.click()
