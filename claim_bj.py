@@ -133,12 +133,7 @@ def main() -> int:
     else:
         from playwright.sync_api import sync_playwright
 
-    launch: dict = {
-        "headless": args.headless,
-        "viewport": {"width": 1280, "height": 900},
-        "locale": "zh-CN",
-        "timezone_id": "Asia/Shanghai",
-    }
+    launch: dict = {"headless": args.headless}
     if args.engine == "patchright":
         launch["channel"] = args.channel
 
