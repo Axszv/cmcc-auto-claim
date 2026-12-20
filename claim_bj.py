@@ -131,6 +131,8 @@ def main() -> int:
                         help="浏览器 profile 目录（留空按手机号隔离）")
     parser.add_argument("--probe", action="store_true",
                         help="探测模式：走到二次验证页点发码，记录 sendDXSMS 状态后停止，绝不领取")
+    parser.add_argument("--mobile", action="store_true",
+                        help="移动端模拟：手机 UA / 390x844 / 触摸")
     args = parser.parse_args()
 
     if not args.phone:
@@ -176,6 +178,17 @@ def main() -> int:
             "timezone_id": "Asia/Shanghai",
             "channel": args.channel,
         }
+        if args.mobile:
+            # 移动端模拟：手机真实浏览器能过 sendDXSMS，桌面 Edge 400。
+            launch_kwargs.update({
+                "viewport": {"width": 390, "height": 844},
+                "user_agent": ("Mozilla/5.0 (Linux; Android 13; Pixel 7) "
+                               "AppleWebKit/537.36 (KHTML, like Gecko) "
+                               "Chrome/158.0.0.0 Mobile Safari/537.36 EdgA/158.0.0.0"),
+                "is_mobile": True,
+                "has_touch": True,
+                "device_scale_factor": 2,
+            })
         with sync_playwright() as p:
             context = p.chromium.launch_persistent_context(**launch_kwargs)
             page = context.pages[0] if context.pages else context.new_page()
