@@ -223,8 +223,14 @@ def main() -> int:
         print("  ·", step)
     if result.screenshot:
         print("截图：", result.screenshot)
-    # already_claimed 返回 0，避免 monthly-claim 误报失败；下月自然会真正领取
-    return 0 if (result.ok or result.stage == "already_claimed") else 2
+    # 只有真实办理成功（走完二次接码、结果页显示办理成功）才返回 0。
+    # already_claimed 是"本月已领跳过"，不是领取成功——返回 3 明确区分，
+    # 避免把"没领到"误报成成功。
+    if result.ok:
+        return 0
+    if result.stage == "already_claimed":
+        return 3
+    return 2
 
 
 if __name__ == "__main__":

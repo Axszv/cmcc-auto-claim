@@ -61,6 +61,8 @@ jobs:
           # relay 接口：返回 {"code":"123456",...}，claim_bj.py 用 ts 基线跳过旧码
           SMS_URL="https://sms.axs.dpdns.org/latest?token=${RELAY_TOKEN}"
           # 不用 --headless：瑞数检测 headless，配 xvfb 跑有头模式
+          # 退出码：0=真实领取成功, 3=本月已领跳过, 2=失败
+          set +e
           xvfb-run -a python claim_bj.py \
             --phone "$PHONE" \
             --sms http --sms-url "$SMS_URL" \
@@ -68,6 +70,14 @@ jobs:
             --engine patchright --channel chromium \
             --state .bj_state.json \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          echo "claim exit code: $RC"
+          if [ "$RC" = "3" ]; then
+            echo "::warning::本月已领取体验官权益，跳过（非失败）"
+            exit 0
+          fi
+          exit "$RC"
 
       - name: 上传诊断
         if: always()
