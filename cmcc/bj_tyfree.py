@@ -85,7 +85,8 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
     except Exception:
         pass
 
-    for attempt in range(1, 4):
+    # 图形算术验证码识别是概率性的（干扰线与字符粘连），多试几次提升成功率
+    for attempt in range(1, 11):
         img = _dump_captcha(page, out_dir)
         answer = captcha_solver(img)
         if not answer:

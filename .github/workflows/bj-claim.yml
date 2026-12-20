@@ -8,18 +8,10 @@ name: 体验官3GB自动领取
 on:
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: "只检查不领取"
-        type: boolean
-        default: false
       phone:
         description: "手机号（留空用 CMCC_PHONE Secret）"
         required: false
         default: ""
-      force_login:
-        description: "忽略登录态缓存，强制重新登录"
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -54,21 +46,17 @@ jobs:
 
       - name: 恢复登录态
         env:
-          BJ_STATE: ${{ secrets.BJ_STATE }}
           COUPON_STATE: ${{ secrets.COUPON_STATE_JSON }}
-          FORCE_LOGIN: ${{ inputs.force_login }}
         shell: bash
         run: |
           set -euxo pipefail
-          if [ "$FORCE_LOGIN" != "true" ] && [ -n "$BJ_STATE" ]; then
-            printf '%s' "$BJ_STATE" > .bj_state.json
-            echo "restored bj state"
-          elif [ -n "$COUPON_STATE" ]; then
-            # 卡券中心登录态（cmccssotoken）能让北京移动页正常渲染，过瑞数
+          # 用卡券中心登录态（cmccssotoken）让北京移动页过瑞数正常渲染；
+          # 不复用 BJ_STATE——缓存 state 会让活动页 body 为空（实测）。
+          if [ -n "$COUPON_STATE" ]; then
             printf '%s' "$COUPON_STATE" > .bj_state.json
             echo "seeded bj state from coupon state"
           else
-            echo "no cached bj state (or force login)"
+            echo "no coupon state available"
           fi
 
       - name: 领取体验官 3GB
@@ -89,37 +77,6 @@ jobs:
             --headless \
             --state .bj_state.json \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log
-
-      - name: 回写登录态到 Secret
-        if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euxo pipefail
-          if [ ! -s .bj_state.json ]; then
-            echo "no state to save"
-            exit 0
-          fi
-          python - <<'PY'
-          import base64, json, os, urllib.request
-          from nacl.public import PublicKey, SealedBox
-          token = os.environ["GH_TOKEN"]
-          repo = os.environ.get("GITHUB_REPOSITORY", "Axszv/cmcc-auto-claim")
-          H = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-               "User-Agent": "workbuddy", "Content-Type": "application/json"}
-          key = json.load(urllib.request.urlopen(urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/actions/secrets/public-key", headers=H), timeout=20))
-          value = open(".bj_state.json", encoding="utf-8").read()
-          box = SealedBox(PublicKey(base64.b64decode(key["key"])))
-          enc = base64.b64encode(box.encrypt(value.encode())).decode()
-          body = json.dumps({"encrypted_value": enc, "key_id": key["key_id"]}).encode()
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/actions/secrets/BJ_STATE",
-              data=body, headers=H, method="PUT")
-          with urllib.request.urlopen(req, timeout=20) as r:
-              print("BJ_STATE refreshed", r.status)
-          PY
 
       - name: 上传诊断
         if: always()
