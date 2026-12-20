@@ -159,7 +159,9 @@ def main() -> int:
         #       且不能用 page.route()（会启用 CDP Fetch 域被瑞数抓到）。
         from patchright.sync_api import sync_playwright
 
-        profile_dir = ROOT / ".edge-profile"
+        # 按手机号隔离 profile：否则多号共用登录态，
+        # 用 6912 跑时会带着 1203 的 cookie，误判成"本月已领"。
+        profile_dir = ROOT / f".edge-profile-{args.phone}"
         launch_kwargs: dict = {
             "user_data_dir": str(profile_dir),
             "headless": args.headless,
