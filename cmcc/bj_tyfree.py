@@ -220,16 +220,10 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
         result.log(result.message)
         return False
     if state == "ok":
-        # 用真实鼠标坐标点弹窗按钮（JS click 对 Vue 合成事件无效）
+        # 12-14 成功记录（290_go）用的是 page.click(".twoPop .ik.ik4")——
+        # Playwright 会自动滚动到元素中心精确点击，比手算鼠标坐标更准。
         btn = page.locator(SEL_POPUP_OK).first
-        try:
-            box = btn.bounding_box(timeout=5000)
-            if box:
-                page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-            else:
-                btn.click()
-        except Exception:
-            btn.click()
+        btn.click()
     elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
         result.stage = "popup"
@@ -240,7 +234,7 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
     # 点「开心收下」后跳二次验证页。用轮询代替严格 wait_for_url，
     # 避免 URL 带查询参数或跳转慢时误超时。
     sms_mark = SMS_PAGE.rsplit('/', 1)[-1]
-    for _ in range(30):
+    for _ in range(60):
         if sms_mark in page.url:
             break
         page.wait_for_timeout(1000)
