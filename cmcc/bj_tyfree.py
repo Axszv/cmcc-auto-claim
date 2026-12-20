@@ -177,15 +177,22 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str], ou
         """返回 'verify' / 'claimed' / 'ok' / None。"""
         if SMS_PAGE.rsplit('/', 1)[-1] in page.url:
             return "verify"
-        if page.locator(SEL_POPUP_OK).count():
-            return "ok"
         try:
             b = page.inner_text("body", timeout=1500)
         except Exception:
-            return None
+            b = ""
         # 本月已领的弹窗：标题是图片「领取失败」，正文含这些字
         if any(k in b for k in ("请下月再来", "已领取其他权益", "已领取任意", "领取失败")):
             return "claimed"
+        # 注意：不能凭「已领完」判断——那是其它产品的遮罩文字，
+        # 体验官服务包本身可能仍可点。只认明确的失败弹窗文案。
+        # 「开心收下」按钮必须可见才算弹窗真出现（DOM 里常驻隐藏容器）
+        btn = page.locator(SEL_POPUP_OK).first
+        try:
+            if btn.count() and btn.is_visible():
+                return "ok"
+        except Exception:
+            pass
         return None
 
     for attempt in range(3):
