@@ -211,3 +211,21 @@ curl --ssl-no-revoke -sS -X POST \
 - 登录态：6912 用 `pw_coupon_center_probe.py` 重新登录（relay 收 `10086910` 验证码），存 `tools/states/13611136912_coupon.json`，并写入 GitHub Secret `COUPON_STATE_6912`；workflow 用 `state_secret` 输入选择。
 - 踩坑：workflow 的 `dry_run` 传字符串 `"false"`，Python 用 `if env("DRY_RUN")` 会被当真；已改为 `flag()` 函数把 `false/0/no/off` 视为假。
 - 线上 run：演练 `50472987349`（DRY_RUN）、真实兑换 `50473191704`（当时被 dry-run bug 挡住）、最终成功在本地直调验证；券已核销。
+
+## 16. 8743 线上真实兑换 + 滑块方案（2026-12-20 10:21）
+
+**最后一步线上验证完成**：run `50569655407`（`https://github.com/Axszv/cmcc-auto-claim/actions/runs/50569655407`），全程在 Actions 上，`retCode=000000 retMsg=成功`，券数 26→25，「2GB流量兑换券」消失。日志完整链路：查券 → 详情（`smsCheck=1`, `stallId=58814`）→ 页面原生发码（`msgType=05`）→ relay 收码 `486758` → 直调 `rightsCouponsUse` 成功。
+
+### 滑块验证码方案（天爱 tianai-captcha）
+
+- 登录页用 `login.10086.cn/platform/js/tac.min.js`，滑块元素 id 前缀 `tianai-captcha-slider-*`，背景图 600x360、拼图 110x360，确认是 dromara/tianai-captcha。
+- **因果确认**：`new_touch.js` 里 `sendsms(id)` 只在 TAC 的 `validSuccess` 回调里调用。滑块不过 → 不发短信。之前 6912 能收到码，是滑块实际通过了（`codeResult` DOM 值不可信，要看 `/check` 响应）。
+- `/check` 请求体：`{"id":"SLIDER_xxx","data":{"bgImageWidth":300,"bgImageHeight":180,"startTime":...,"stopTime":...,"trackList":[{x,y,type:down|move|up,t(ms)}...]}}`。通过返回 `{"code":200,"msg":"OK","success":true}`，失败 `4001 基础校验失败`。
+- **缺口识别算法**（`tools/solve_slider.py`）：缺口是原图被挖空后叠半透明层，拼图图案与背景该位置最不匹配。用拼图块带 alpha mask 做 `TM_CCORR_NORMED`，取**最低分**位置为缺口；缺口 y 与拼图内容 y0 同带，限定 `y0±12` 搜索提升稳定性。拖动距离 = `(缺口x - 拼图内容x0) * (显示宽/原图宽)`。
+- **人类轨迹**：40 步 ease-out（快起慢停）+ 每 7 步 y 抖动 1px + 18~26ms 随机间隔，末段停 400ms 再松手。实测多次一次通过。
+- **完整登录脚本** `tools/login_with_slider.py`：单浏览器会话内过滑块 → 收码 → 填码提交 → 保存 state。关键坑：baseline 必须取**脚本启动时刻**的墙钟时间戳，不能用滑块通过时刻（短信在滑块校验成功时就异步下发了，可能早于通过时刻）；也不能用 relay 当前 ts（会把刚到的码当旧码）。
+- 用 CODE 喂码的 `pw_coupon_center_probe.py` 单独跑会 `authFail=loginfail`，因为新会话没有滑块校验凭证——必须与过滑块在同一会话。
+
+### 账号登录态
+
+- 8743 登录态存 `tools/states/13681128743_coupon.json`，写入 Secret `COUPON_STATE_8743`；6912 是 `COUPON_STATE_6912`；1203 用默认 `COUPON_STATE_JSON`。workflow 的 `state_secret` 输入选择。
