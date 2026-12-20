@@ -295,3 +295,28 @@ patchright+chromium+xvfb 过瑞数 → OCR 图形验证码（第7次过）→ �
 - **success 判定**：`already_claimed` 不能再返回 0（会误报成功），改为退出码 3，workflow 标 warning（commit `690c472`）。
 
 **当前状态**：判断成功标准是"实际领取（二次接码、结果页办理成功）"，目前所有 run 都没走到二次接码页。代码已修好上述 bug，但还差一次成功的线上验证。待收码时效问题优化后重跑。
+
+## 20. 体验官二次发码 sendDXSMS 400 根因（2026-12-20，仍未解决）
+
+链路已能稳定走到二次验证页（reload 改为 about:blank 中转导航后），但点"获取验证码"时：
+
+```
+GET https://service.bj.10086.cn/nwt/portal-bff/api/mtsms/v1.0/sendDXSMS?XEbtxIBt=<动态token>
+→ 400，响应体为空（瑞数拦截特征）
+页面提示：很遗憾 Request failed with status code 400
+```
+
+对比 12-14 本机成功记录（tools/out/271_net.json）：**完全相同的 GET sendDXSMS?XEbtxIBt=...，返回 200**。差异：
+
+| 维度 | 12-14 本机成功 | 线上失败 |
+|---|---|---|
+| 浏览器 | patchright + 本机 Edge | patchright + msedge（已在线装 Edge） |
+| token | `amVUTsAAqWcuKLLwA2UmIEvzrSX...` | `a5eHC8GAqWhTSccVw-r4Z6GRDhb6tWHj...` |
+| 响应 | 200 | 400 空 body |
+| IP | 家庭宽带 | GitHub Actions 数据中心 |
+
+已排除：浏览器指纹（装 Edge 后仍 400）、导航方式（reload/新标签都 400）、按钮点击（JS click 已生效，请求确实发出）、relay/短信转发（请求根本没到发短信那步）。
+
+**最可能根因**：瑞数对 sendDXSMS 这个特定 API 的动态 cookie（$_ts）校验，自动化环境/数据中心 IP 下生成的 token 不被接受。这是瑞数 WAF 层面，非业务逻辑。
+
+**下一步可选**：① 代理到家宽出口 IP 再试；② 用真实浏览器手动完成二次接码（半自动，README 里的推荐路线）；③ 抓 12-14 成功的完整请求头对比 cookie 差异。
