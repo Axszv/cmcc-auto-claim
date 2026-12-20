@@ -42,9 +42,10 @@ jobs:
           set -euxo pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          python -m playwright install --with-deps chromium
-          # camoufox 首次启动会下载 Firefox 内核（约 90MB），预热避免超时
-          python -m camoufox fetch
+          # patchright 抹掉 CDP 特征过瑞数；用它的 chromium channel（线上无 Edge）
+          python -m patchright install chromium
+          # headless=False 规避瑞数对 headless 的检测，需要 xvfb
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
 
       # 不注入任何 state：12-14 本地成功时就是全新会话从头登录。
       # 实测复用 state 反而让活动页 body 为空。
@@ -59,12 +60,12 @@ jobs:
           set -euxo pipefail
           # relay 接口：返回 {"code":"123456",...}，claim_bj.py 用 ts 基线跳过旧码
           SMS_URL="https://sms.axs.dpdns.org/latest?token=${RELAY_TOKEN}"
-          python claim_bj.py \
+          # 不用 --headless：瑞数检测 headless，配 xvfb 跑有头模式
+          xvfb-run -a python claim_bj.py \
             --phone "$PHONE" \
             --sms http --sms-url "$SMS_URL" \
             --captcha ocr \
-            --engine camoufox \
-            --headless \
+            --engine patchright --channel chromium \
             --state .bj_state.json \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log
 

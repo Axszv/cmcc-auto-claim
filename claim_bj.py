@@ -120,7 +120,7 @@ def main() -> int:
     parser.add_argument("--sms", choices=["stdin", "http"], default="stdin")
     parser.add_argument("--sms-url", default=os.environ.get("CMCC_SMS_URL", ""))
     parser.add_argument("--captcha", choices=["stdin", "ocr"], default="stdin")
-    parser.add_argument("--engine", choices=["camoufox", "patchright", "playwright"], default="camoufox")
+    parser.add_argument("--engine", choices=["patchright", "camoufox", "playwright"], default="patchright")
     parser.add_argument("--channel", default="msedge", help="patchright 用的浏览器通道")
     parser.add_argument("--exe", default=os.environ.get("CAMOUFOX_EXECUTABLE_PATH", ""),
                         help="camoufox 可执行文件（留空自动下载）")
@@ -151,9 +151,29 @@ def main() -> int:
         finally:
             bj_tyfree.save_state(context, state_path)
 
-    if args.engine == "camoufox":
-        # 瑞数 WAF 只认干净指纹：camoufox(Firefox) 反检测实测零 400，
-        # 普通 Playwright/patchright 的 Chromium 都会被拦（2026-12-20 实测）。
+    if args.engine == "patchright":
+        # 2026-12-14 实测成功的确切配置（tools/patchright_probe.py）：
+        #   patchright + launch_persistent_context + channel=msedge + headless=False
+        # patchright 抹掉 Runtime.enable 等 CDP 特征，瑞数检测不到。
+        # 关键：必须用 persistent_context，不能用 launch()+new_context()；
+        #       且不能用 page.route()（会启用 CDP Fetch 域被瑞数抓到）。
+        from patchright.sync_api import sync_playwright
+
+        profile_dir = ROOT / ".edge-profile"
+        launch_kwargs: dict = {
+            "user_data_dir": str(profile_dir),
+            "headless": args.headless,
+            "viewport": {"width": 1280, "height": 900},
+            "locale": "zh-CN",
+            "timezone_id": "Asia/Shanghai",
+            "channel": args.channel,
+        }
+        with sync_playwright() as p:
+            context = p.chromium.launch_persistent_context(**launch_kwargs)
+            page = context.pages[0] if context.pages else context.new_page()
+            result = run_on(context, page)
+            context.close()
+    elif args.engine == "camoufox":
         from camoufox.sync_api import Camoufox
 
         cam_kwargs: dict = {
@@ -165,7 +185,6 @@ def main() -> int:
         if args.exe:
             cam_kwargs["executable_path"] = args.exe
         with Camoufox(**cam_kwargs) as browser:
-            # 不设 timezone_id：实测 camoufox 下 timezone 与指纹不一致会让瑞数返回空 body
             ctx_kwargs: dict = {"locale": "zh-CN"}
             if state_exists:
                 ctx_kwargs["storage_state"] = str(state_path)
@@ -173,17 +192,10 @@ def main() -> int:
             page = context.new_page()
             result = run_on(context, page)
     else:
-        if args.engine == "patchright":
-            from patchright.sync_api import sync_playwright
-        else:
-            from playwright.sync_api import sync_playwright
-
-        launch: dict = {"headless": args.headless}
-        if args.engine == "patchright":
-            launch["channel"] = args.channel
+        from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(**launch)
+            browser = p.chromium.launch(headless=args.headless)
             ctx_kwargs: dict = {
                 "viewport": {"width": 1280, "height": 900},
                 "locale": "zh-CN",

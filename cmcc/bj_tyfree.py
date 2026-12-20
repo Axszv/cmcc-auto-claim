@@ -173,43 +173,52 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) ->
     first.click()
     # 12-14 实测：第一次点击常常只是激活页面（URL 加 ssotouch2017=0），
     # 需要再点一次才出弹窗。两条路径都接受：跳验证页 或 弹确认窗。
+    def popup_state():
+        """返回 'verify' / 'claimed' / 'ok' / None。"""
+        if SMS_PAGE.rsplit('/', 1)[-1] in page.url:
+            return "verify"
+        if page.locator(SEL_POPUP_OK).count():
+            return "ok"
+        try:
+            b = page.inner_text("body", timeout=1500)
+        except Exception:
+            return None
+        # 本月已领的弹窗：标题是图片「领取失败」，正文含这些字
+        if any(k in b for k in ("请下月再来", "已领取其他权益", "已领取任意", "领取失败")):
+            return "claimed"
+        return None
+
     for attempt in range(3):
         for _ in range(8):
-            if SMS_PAGE.rsplit('/', 1)[-1] in page.url:
-                break
-            if page.locator(SEL_POPUP_OK).count():
+            if popup_state():
                 break
             page.wait_for_timeout(1000)
-        if SMS_PAGE.rsplit('/', 1)[-1] in page.url or page.locator(SEL_POPUP_OK).count():
+        if popup_state():
             break
         if attempt < 2:
-            result.log("首次点击无反应，用 JS 再点一次产品卡片")
-            # 12-14 实测：二次点击用 JS click 绕过遮挡/可见性检查
-            clicked = page.evaluate("""() => {
-                const el = document.querySelector('.prize-item');
-                if (!el) return false;
-                el.click();
-                return true;
-            }""")
-            if not clicked:
-                result.log("JS 点击也没找到产品卡片")
+            result.log("首次点击无反应，用真实鼠标坐标再点一次产品卡片")
+            # JS el.click() 不触发 Vue 的合成事件，必须用真实鼠标坐标点击
+            el = page.locator(SEL_PRIZE_ITEM).first
+            box = el.bounding_box(timeout=8000)
+            if not box:
+                result.log("找不到产品卡片坐标")
                 break
-    if page.locator(SEL_POPUP_OK).count():
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(1500)
+    state = popup_state()
+    if state == "claimed":
+        result.stage = "already_claimed"
+        result.message = "本月已领取过体验官权益，请下月再来"
+        result.log(result.message)
+        return False
+    if state == "ok":
         page.click(SEL_POPUP_OK)
-    else:
-        # 点击后可能弹「领取失败 / 您已领取其他权益 请下月再来」——
-        # 这是本月已领的正常状态，不是脚本失败。读弹窗文本区分。
+    elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
-        if any(k in body for k in ("请下月再来", "已领取其他权益", "领取失败")):
-            result.stage = "already_claimed"
-            result.message = "本月已领取过体验官权益，请下月再来"
-            result.log(result.message)
-            return False
-        if SMS_PAGE.rsplit('/', 1)[-1] not in page.url:
-            result.stage = "popup"
-            result.message = f"点击后既没跳验证页也没弹窗 url={page.url[:100]} body={body}"
-            result.log(result.message)
-            return False
+        result.stage = "popup"
+        result.message = f"点击后既没跳验证页也没弹窗 url={page.url[:100]} body={body}"
+        result.log(result.message)
+        return False
 
     page.wait_for_url(f"**/{SMS_PAGE.rsplit('/', 1)[-1]}**", timeout=30000)
     page.wait_for_selector(SEL_SEND_CODE, timeout=30000)
