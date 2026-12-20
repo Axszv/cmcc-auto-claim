@@ -134,7 +134,14 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
 
 
 def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str]) -> bool:
-    page.wait_for_selector(SEL_PRIZE_ITEM, timeout=30000)
+    try:
+        page.wait_for_selector(SEL_PRIZE_ITEM, timeout=30000)
+    except Exception:
+        body = page.inner_text("body")[:300].replace("\n", " ")
+        result.stage = "claim"
+        result.message = f"产品卡片未出现 url={page.url[:120]} body={body}"
+        result.log(result.message)
+        return False
     page.wait_for_timeout(1500)
 
     # 第一个卡片是「体验官服务包」（3GB 流量），无遮罩才可点
