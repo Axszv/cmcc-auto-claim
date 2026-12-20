@@ -199,10 +199,22 @@ def run(page, phone: str, out_dir: Path,
 
     print("[1/3] 打开活动页", flush=True)
     page.goto(ACTIVITY_URL, wait_until="domcontentloaded", timeout=90000)
-    page.wait_for_timeout(3000)
+    # 页面会 302 跳到登录页；等导航稳定再判断，避免 query_selector 撞上跳转
+    for _ in range(20):
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=3000)
+            url = page.url
+            has_form = page.locator(SEL_PHONE).count()
+            if has_form or "tyFreeProPage" in url:
+                break
+        except Exception:
+            pass
+        page.wait_for_timeout(1000)
+    page.wait_for_timeout(1500)
 
     print("[2/3] 登录", flush=True)
-    if "tyFreeProPage" not in page.url or page.query_selector(SEL_PHONE):
+    has_login_form = page.locator(SEL_PHONE).count() > 0
+    if "tyFreeProPage" not in page.url or has_login_form:
         if not _login(page, phone, result, out_dir, captcha_solver, sms_provider):
             _shot(page, out_dir, "fail_login", result)
             return result

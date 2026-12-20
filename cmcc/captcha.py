@@ -94,12 +94,46 @@ def safe_eval(expr: str) -> int | None:
 
 
 def solve_math_captcha(path: str | Path) -> str:
-    """识别图片里的算术题，返回答案字符串；失败返回空串。"""
+    """识别图片里的算术题，返回答案字符串；失败返回空串。
+
+    ddddocr 对运算符（- / +）在小图上容易漏识别，实测同一张图
+    原尺寸读成 '4621'，放大 2x/5x 后读成 '46-21'。
+    因此用多尺度投票：取出现次数最多且能成功求值的结果。
+    """
+    import cv2
+
+    ocr = _get_ocr()
     raw = Path(path).read_bytes()
-    text = _get_ocr().classification(raw)
-    expr = normalize_expression(text)
-    value = safe_eval(expr)
-    print(f"[captcha] ocr={text!r} expr={expr!r} answer={value}", flush=True)
+    img = cv2.imdecode(__import__("numpy").frombuffer(raw, dtype="uint8"), cv2.IMREAD_COLOR)
+
+    candidates: dict[str, int] = {}
+    for scale in (1, 2, 3, 4, 5):
+        try:
+            if scale == 1:
+                blob = raw
+            else:
+                scaled = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+                blob = cv2.imencode(".png", scaled)[1].tobytes()
+            text = ocr.classification(blob)
+            expr = normalize_expression(text)
+            # 只统计含运算符且能求值的表达式，避免纯数字串污染投票
+            if expr and any(op in expr for op in "+-*/") and safe_eval(expr) is not None:
+                candidates[expr] = candidates.get(expr, 0) + 1
+                print(f"[captcha] scale={scale} ocr={text!r} expr={expr!r}", flush=True)
+        except Exception:
+            continue
+
+    if not candidates:
+        # 兜底：原尺寸结果（可能漏运算符）
+        text = ocr.classification(raw)
+        expr = normalize_expression(text)
+        value = safe_eval(expr)
+        print(f"[captcha] fallback ocr={text!r} expr={expr!r} answer={value}", flush=True)
+        return str(value) if value is not None else ""
+
+    best = max(candidates, key=candidates.get)
+    value = safe_eval(best)
+    print(f"[captcha] vote={candidates} best={best!r} answer={value}", flush=True)
     return str(value) if value is not None else ""
 
 
