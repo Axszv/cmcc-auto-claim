@@ -350,13 +350,24 @@ def drive_login(script):
     if not code2:
         print("[claim2] NO CODE", flush=True)
     else:
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_INPUT_TAP[0]), str(VERIFY_INPUT_TAP[1])], timeout=20, check=False)
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code2], timeout=20, check=False)
-        time.sleep(1)
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
-        time.sleep(1)
-        subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_CONFIRM_TAP[0]), str(VERIFY_CONFIRM_TAP[1])], timeout=20, check=False)
-        print("[claim2] tapped 确认领取", flush=True)
+        # 确认领取后检查页面是否出现「恭喜获得」；没成功则重新填码+确认（最多 2 次）
+        for attempt in range(2):
+            subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_INPUT_TAP[0]), str(VERIFY_INPUT_TAP[1])], timeout=20, check=False)
+            subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code2], timeout=20, check=False)
+            time.sleep(1)
+            subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
+            time.sleep(1)
+            subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_CONFIRM_TAP[0]), str(VERIFY_CONFIRM_TAP[1])], timeout=20, check=False)
+            print(f"[claim2] tapped 确认领取 attempt {attempt}", flush=True)
+            time.sleep(10)
+            try:
+                txt = str(js_eval(script, "document.body.innerText"))
+            except Exception:
+                txt = ""
+            print(f"[claim2] after confirm: {txt[:200]}", flush=True)
+            if "恭喜" in txt or "2GB" in txt or "2 GB" in txt:
+                print("[claim2] claim success detected", flush=True)
+                break
     time.sleep(10)
     dump_page_text(script, "final")
     try:

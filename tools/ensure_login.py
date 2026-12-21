@@ -166,11 +166,14 @@ def main() -> None:
         print("[ensure] state valid, no login needed", flush=True)
         return
 
-    if login(args.phone, state_out):
-        # 标记发生了重登，workflow 据此把新 state 写回 Secret
-        (ROOT / ".ensure_login_refreshed").write_text("1", encoding="utf-8")
-        print(f"[ensure] STATE_FILE={state_out}", flush=True)
-        return
+    for attempt in range(3):
+        if login(args.phone, state_out):
+            # 标记发生了重登，workflow 据此把新 state 写回 Secret
+            (ROOT / ".ensure_login_refreshed").write_text("1", encoding="utf-8")
+            print(f"[ensure] STATE_FILE={state_out}", flush=True)
+            return
+        print(f"[ensure] login attempt {attempt} failed, retrying", flush=True)
+        time.sleep(5)
     print("[ensure] LOGIN FAILED", flush=True)
     sys.exit(1)
 
