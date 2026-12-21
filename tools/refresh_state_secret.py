@@ -24,18 +24,23 @@ def main() -> None:
         "User-Agent": "workbuddy",
         "Content-Type": "application/json",
     }
-    key = json.load(urllib.request.urlopen(urllib.request.Request(
-        f"https://api.github.com/repos/{repo}/actions/secrets/public-key",
-        headers=headers), timeout=20))
-    value = open("tools/coupon_center_state.json", encoding="utf-8").read()
-    box = SealedBox(PublicKey(base64.b64decode(key["key"])))
-    enc = base64.b64encode(box.encrypt(value.encode())).decode()
-    body = json.dumps({"encrypted_value": enc, "key_id": key["key_id"]}).encode()
-    req = urllib.request.Request(
-        f"https://api.github.com/repos/{repo}/actions/secrets/{name}",
-        data=body, headers=headers, method="PUT")
-    with urllib.request.urlopen(req, timeout=20) as r:
-        print("secret refreshed", name, r.status)
+    try:
+        key = json.load(urllib.request.urlopen(urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/actions/secrets/public-key",
+            headers=headers), timeout=20))
+        value = open("tools/coupon_center_state.json", encoding="utf-8").read()
+        box = SealedBox(PublicKey(base64.b64decode(key["key"])))
+        enc = base64.b64encode(box.encrypt(value.encode())).decode()
+        body = json.dumps({"encrypted_value": enc, "key_id": key["key_id"]}).encode()
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/actions/secrets/{name}",
+            data=body, headers=headers, method="PUT")
+        with urllib.request.urlopen(req, timeout=20) as r:
+            print("secret refreshed", name, r.status)
+    except Exception as exc:  # noqa: BLE001
+        # GITHUB_TOKEN 不能管理 secrets（需 PAT，secret 名 GH_PAT）；
+        # 写回失败不中断流程，下次运行 ensure_login 会再次自动重登。
+        print(f"[warn] refresh secret failed (set GH_PAT to enable): {exc}", flush=True)
 
 
 if __name__ == "__main__":
