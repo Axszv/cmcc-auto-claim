@@ -462,7 +462,19 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
         except Exception:
             pass
         page.click(SEL_CONFIRM)
-        page.wait_for_timeout(4000)
+
+        # 验证码通过后页面会依次调 checkDxCodeForMT → compositeCommit →
+        # showBLJG 再跳 proResultPage，4 秒可能不够（实测约 3.7 秒才跳）。
+        # 轮询等待结果页（最多 20 秒），并兼容"页面显示办理成功但未跳转"。
+        for _ in range(20):
+            page.wait_for_timeout(1000)
+            if RESULT_PAGE_MARK in page.url:
+                break
+            try:
+                if "办理成功" in page.inner_text("body", timeout=1000):
+                    break
+            except Exception:
+                pass
 
         if RESULT_PAGE_MARK in page.url:
             body = page.inner_text("body")
@@ -472,6 +484,13 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             result.stage = "claim"
             result.message = "结果页未显示办理成功"
             return False
+
+        try:
+            if "办理成功" in page.inner_text("body"):
+                result.log("办理成功（未跳转结果页）")
+                return True
+        except Exception:
+            pass
 
         result.log("没跳到结果页，可能验证码超时，重试")
         page.wait_for_timeout(1500)
