@@ -10,6 +10,7 @@ name: 移动活动月度领取
 on:
   schedule:
     # 北京时间每月 1/2/3 日 10:00。脚本幂等（已领取会跳过），连跑三天兜住 cron 延迟。
+    # 网龄 2GB 券领取后基本当时到账，coupon job 用 needs 等 netage 完成即可。
     - cron: "0 2 1,2,3 * *"
   workflow_dispatch:
     inputs:
@@ -285,7 +286,8 @@ jobs:
   # 3. 流量券兑换：直调卡券中心 API + 天爱滑块自动重登
   # ─────────────────────────────────────────────────────────────
   coupon:
-    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'coupon') }}
+    needs: [netage]
+    if: ${{ always() && (github.event.inputs.only == '' || contains(github.event.inputs.only, 'coupon')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
