@@ -194,6 +194,11 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             except Exception:
                 body = "<unreadable>"
             result.log(f"[net] {resp.status} {resp.url.split('/')[-1].split('?')[0][:40]} toklen={len(tok)} body={body[:200]}")
+            if "checkDxCode" in resp.url:
+                try:
+                    result.log(f"[net] checkDxCode post: {str(resp.request.post_data)[:200]}")
+                except Exception:
+                    pass
             if "sendDXSMS" in resp.url:
                 send_status.append(resp.status)
                 try:
@@ -452,6 +457,10 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             continue
 
         page.fill(SEL_CODE_INPUT, code)
+        try:
+            result.log(f"填码 {code!r} -> 输入框 {page.input_value(SEL_CODE_INPUT)!r}")
+        except Exception:
+            pass
         page.click(SEL_CONFIRM)
         page.wait_for_timeout(4000)
 
