@@ -74,12 +74,14 @@ jobs:
           STATE_1203: ${{ secrets.COUPON_STATE_JSON }}
           STATE_6912: ${{ secrets.COUPON_STATE_6912 }}
           STATE_8743: ${{ secrets.COUPON_STATE_8743 }}
+          STATE_183: ${{ secrets.COUPON_STATE_18310992051 }}
           STATE_SECRET: ${{ github.event.inputs.state_secret }}
         run: |
           set -euxo pipefail
           case "${STATE_SECRET}" in
             COUPON_STATE_6912) STATE="${STATE_6912}" ;;
             COUPON_STATE_8743) STATE="${STATE_8743}" ;;
+            COUPON_STATE_18310992051) STATE="${STATE_183}" ;;
             *) STATE="${STATE_DEFAULT}" ;;
           esac
           if [ -z "${STATE}" ]; then
