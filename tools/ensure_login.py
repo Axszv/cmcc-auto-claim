@@ -138,7 +138,11 @@ def login(phone: str, state_out: Path, attempts: int = 10) -> bool:
             });
         }""")
         page.fill("#p_sms", code)
-        page.click("#submit_bt")
+        try:
+            page.click("#submit_bt", timeout=8000)
+        except Exception:
+            # 滑块通过后 #captcha-box 的 canvas 仍会拦截 pointer events，force 跳过
+            page.locator("#submit_bt").click(force=True)
         page.wait_for_timeout(12000)
         ctx.storage_state(path=str(state_out))
         cookies = ctx.cookies("https://touch.10086.cn")
