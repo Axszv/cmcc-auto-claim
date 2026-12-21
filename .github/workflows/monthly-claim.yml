@@ -242,7 +242,7 @@ jobs:
         env:
           PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euxo pipefail
@@ -334,7 +334,7 @@ jobs:
         env:
           PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
           STATE_SECRET: ${{ inputs.state_secret || 'COUPON_STATE_8743' }}
         run: |
           set -euxo pipefail
