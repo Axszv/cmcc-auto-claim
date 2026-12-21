@@ -301,7 +301,7 @@ jobs:
         run: |
           set -euxo pipefail
           python -m pip install -q --upgrade pip
-          python -m pip install -q cryptography playwright pynacl
+          python -m pip install -q cryptography playwright pynacl opencv-python-headless numpy
           python -m playwright install --with-deps chromium
 
       - name: Restore login state
