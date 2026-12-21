@@ -330,15 +330,33 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
         # 弹窗按钮是空 div（文字是 CSS 背景图），text= 选择器匹配不到。
         # 12-14 成功用 Playwright 真实点击；JS el.click() 的 isTrusted=false
         # 会被瑞数标记。force=True 跳过可见性等待，仍是真实事件。
+        sms_mark0 = SMS_PAGE.rsplit("/", 1)[-1]
         try:
             page.locator(SEL_POPUP_OK).first.click(timeout=8000, force=True)
             result.log("真实点击弹窗确认按钮 .ik.ik4（force）")
         except Exception as exc:
-            result.log(f"force click 弹窗按钮失败：{str(exc)[:80]}，改用 JS click")
-            page.evaluate("""() => {
-                const el = document.querySelector('.twoPop .success-modal-body .ik.ik4');
-                if (el) el.click();
-            }""")
+            result.log(f"force click 弹窗按钮失败：{str(exc)[:80]}")
+        page.wait_for_timeout(1500)
+        if sms_mark0 not in page.url:
+            # Firefox(camoufox) 下 force click 可能不触发 Vue 事件（弹窗还在），
+            # 用 JS click 补一刀
+            try:
+                page.evaluate("""() => {
+                    const el = document.querySelector('.twoPop .success-modal-body .ik.ik4');
+                    if (el) el.click();
+                }""")
+                result.log("JS click 弹窗确认按钮")
+                page.wait_for_timeout(1500)
+            except Exception:
+                pass
+        if sms_mark0 not in page.url:
+            try:
+                box = page.locator(SEL_POPUP_OK).first.bounding_box(timeout=5000)
+                if box:
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                    result.log("鼠标坐标点击弹窗确认按钮")
+            except Exception:
+                pass
     elif state != "verify":
         body = page.inner_text("body")[:400].replace("\n", " ")
         result.stage = "popup"
@@ -373,18 +391,26 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
         # 会让瑞数生成残缺 token（83 字符 vs 成功 248 字符）→ sendDXSMS 400。
         # force=True 跳过可见性/稳定性等待（xvfb 下会超时），但仍是真实事件。
         try:
-            page.locator(SEL_SEND_CODE).first.click(timeout=8000, force=True)
-            result.log("真实点击 #time 获取验证码（force）")
+            loc = page.locator(SEL_SEND_CODE).first
+            loc.scroll_into_view_if_needed(timeout=5000)
+            page.wait_for_timeout(300)
+            box = loc.bounding_box(timeout=5000)
+            if box:
+                # 带鼠标移动轨迹点击（真实用户有 mousemove，force click 没有）
+                cx = box["x"] + box["width"] / 2
+                cy = box["y"] + box["height"] / 2
+                page.mouse.move(cx - 120, cy - 60)
+                page.mouse.move(cx, cy, steps=15)
+                page.wait_for_timeout(250)
+                page.mouse.click(cx, cy)
+                result.log("鼠标轨迹点击 #time 获取验证码")
+            else:
+                loc.click(timeout=8000, force=True)
+                result.log("真实点击 #time 获取验证码（force）")
         except Exception as exc:
-            result.log(f"force click 失败：{str(exc)[:80]}，改用鼠标坐标")
+            result.log(f"鼠标轨迹点击失败：{str(exc)[:80]}，改用 force click")
             try:
-                box = page.locator(SEL_SEND_CODE).first.bounding_box(timeout=5000)
-                if box:
-                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-                    result.log("鼠标坐标点击 #time")
-                else:
-                    result.log("找不到 #time 坐标")
-                    continue
+                page.locator(SEL_SEND_CODE).first.click(timeout=8000, force=True)
             except Exception:
                 continue
         page.wait_for_timeout(2000)
