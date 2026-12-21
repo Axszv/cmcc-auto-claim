@@ -58,6 +58,21 @@ def normalize_expression(text: str) -> str:
     return s
 
 
+def strip_question_mark_noise(expr: str) -> str:
+    """OCR 常把末尾 '=?' 误识别成 '-7'（= 像 -，? 像 7）或漏掉 '=' 只剩 '7'。
+
+    例：'10-5=?' → OCR '10-5-7' → 去掉末尾 '-7' 得 '10-5'。
+    验证码固定为「a op b = ?」两数运算，所以这类尾部噪声可以安全去掉。
+    """
+    m = re.fullmatch(r"(\d+[+\-*/]\d+)-7", expr)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"(\d+[+\-*/]\d+)7", expr)
+    if m and len(m.group(1)) >= 3:
+        return m.group(1)
+    return expr
+
+
 def safe_eval(expr: str) -> int | None:
     """只求值数字与四则运算，拒绝任何其它语法。"""
     if not expr or not re.fullmatch(r"[0-9+\-*/()]+", expr):
@@ -117,7 +132,7 @@ def solve_math_captcha(path: str | Path) -> str:
                 scaled = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
                 blob = cv2.imencode(".png", scaled)[1].tobytes()
             text = ocr.classification(blob)
-            expr = normalize_expression(text)
+            expr = strip_question_mark_noise(normalize_expression(text))
             # 只统计含运算符且能求值的表达式，避免纯数字串污染投票
             if expr and any(op in expr for op in "+-*/") and safe_eval(expr) is not None:
                 candidates[expr] = candidates.get(expr, 0) + 1
