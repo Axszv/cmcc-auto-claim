@@ -365,7 +365,8 @@ def drive_login(script):
             except Exception:
                 txt = ""
             print(f"[claim2] after confirm: {txt[:200]}", flush=True)
-            if "恭喜" in txt or "2GB" in txt or "2 GB" in txt:
+            compact = re.sub(r"\s+", "", txt)
+            if "恭喜" in txt or "2GB" in compact:
                 print("[claim2] claim success detected", flush=True)
                 break
     time.sleep(10)
