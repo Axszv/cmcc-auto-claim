@@ -182,11 +182,17 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
            out_dir: Path, probe: bool = False) -> bool:
     # 抓 sendDXSMS 的响应体，定位 400 的具体原因
     send_status: list[int] = []
+    # 关键业务接口状态：showBLJG 200 = 办理结果已出（办理成功）
+    api_status: dict[str, int] = {}
 
     def _on_resp(resp):
         if "portal-bff" in resp.url and "keys/v1.0/get" not in resp.url:
             path = resp.url.split("/portal-bff/")[-1].split("?")[0]
             result.log(f"[bff] {resp.status} {path[:90]}")
+            if "showBLJG" in resp.url:
+                api_status["bljg"] = resp.status
+            if "checkDxCodeForMT" in resp.url:
+                api_status["check"] = resp.status
         if any(k in resp.url for k in ("sendDXSMS", "checkDxCode", "keys/v1.0/get")):
             tok = resp.url.split("XEbtxIBt=")[-1].split("&")[0] if "XEbtxIBt=" in resp.url else ""
             try:
@@ -463,15 +469,25 @@ def _claim(page, result: FlowResult, sms_provider: Callable[[str, int], str],
             pass
         page.click(SEL_CONFIRM)
 
-        # 验证码通过后页面会依次调 checkDxCodeForMT → compositeCommit →
-        # showBLJG 再跳 proResultPage，4 秒可能不够（实测约 3.7 秒才跳）。
-        # 轮询等待结果页（最多 20 秒），并兼容"页面显示办理成功但未跳转"。
+        # 办理成功判据（按可靠性排序）：
+        # 1) showBLJG 200：办理结果接口已返回（Firefox 下 proResultPage 白屏，
+        #    body 读不到「办理成功」，但接口 200 说明办理已成功）
+        # 2) proResultPage + body 含「办理成功」
         for _ in range(20):
             page.wait_for_timeout(1000)
+            if api_status.get("bljg") == 200:
+                result.log("办理成功（showBLJG 200）")
+                return True
             if RESULT_PAGE_MARK in page.url:
-                break
+                try:
+                    if "办理成功" in page.inner_text("body"):
+                        result.log("办理成功")
+                        return True
+                except Exception:
+                    pass
             try:
-                if "办理成功" in page.inner_text("body", timeout=1000):
+                if "验证码有误" in page.inner_text("body", timeout=1000):
+                    result.log("验证码有误，重试")
                     break
             except Exception:
                 pass
