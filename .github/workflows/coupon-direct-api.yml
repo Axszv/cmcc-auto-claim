@@ -125,7 +125,7 @@ jobs:
                 data=body, headers=H, method="PUT")
             with urllib.request.urlopen(req, timeout=20) as r:
                 print("secret refreshed", name, r.status)
-            PY
+          PY
           fi
 
       - name: Redeem coupon
