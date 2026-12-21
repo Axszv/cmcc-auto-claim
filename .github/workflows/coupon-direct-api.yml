@@ -98,7 +98,7 @@ jobs:
         env:
           PHONE: ${{ github.event.inputs.phone }}
           RELAY_TOKEN: ${{ github.event.inputs.relay_token || secrets.RELAY_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
           STATE_SECRET: ${{ github.event.inputs.state_secret }}
         run: |
           set -euxo pipefail
