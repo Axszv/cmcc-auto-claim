@@ -1,32 +1,219 @@
 name: 移动活动月度领取
 
+# 每月自动完成三件事（三个独立 job）：
+#   1. netage  — 网龄 2GB 领取（ARM runner + Redroid + Frida + ADB）
+#   2. tyfree  — 体验官 3GB 领取（camoufox + xvfb，非 CDP）
+#   3. coupon  — 流量券兑换（直调卡券中心 API + 天爱滑块自动重登）
+#
+# 2026-12-21 三项均已线上真实跑通，方案与要点见 README 顶部 / docs/claim-2gb-runbook.md。
+
 on:
   schedule:
-    # 北京时间每月 1/2/3 日 10:00。脚本是幂等的（已领取会跳过），
-    # 所以连跑三天既能兜住 GitHub cron 的随机延迟，也不会重复领取。
+    # 北京时间每月 1/2/3 日 10:00。脚本幂等（已领取会跳过），连跑三天兜住 cron 延迟。
     - cron: "0 2 1,2,3 * *"
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: "只检查不点击"
-        type: boolean
-        default: true
+      phone:
+        description: "手机号（留空用 CMCC_PHONE Secret）"
+        required: false
+        default: ""
+      state_secret:
+        description: "卡券登录态 Secret 名（COUPON_STATE_JSON / COUPON_STATE_6912 / COUPON_STATE_8743）"
+        required: false
+        default: "COUPON_STATE_8743"
       only:
-        description: "只跑指定活动 id（逗号分隔，留空=全部）"
+        description: "只跑指定任务：netage,tyfree,coupon（逗号分隔，留空=全部）"
+        required: false
+        default: ""
+      dry_run:
+        description: "演练：tyfree 只 probe、coupon 只查不发码（netage 无演练模式）"
+        type: boolean
+        required: false
+        default: false
+      relay_token:
+        description: "SMS relay token（留空用 RELAY_TOKEN Secret）"
         required: false
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: cmcc-monthly-claim
   cancel-in-progress: false
 
 jobs:
-  claim:
+  # ─────────────────────────────────────────────────────────────
+  # 1. 网龄 2GB 领取：H5 依赖 App 原生 Bridge，必须 Redroid + Frida
+  # ─────────────────────────────────────────────────────────────
+  netage:
+    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'netage') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install host tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p diagnostics dex_dump artifacts
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq adb xz-utils unzip
+          python -m pip install -q --upgrade pip
+          python -m pip install -q "frida==17.32.1" mitmproxy
+          python - <<'PY' | tee diagnostics/frida-version.txt
+          import frida
+          print(frida.__version__)
+          PY
+
+      - name: Download APK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          curl -fsSL -m 900 -o artifacts/cmcc.apk \
+            "https://res.app.coc.10086.cn/downfile/apk/ChinaMobile10086.apk"
+          echo "apk_bytes=$(stat -c%s artifacts/cmcc.apk)" | tee diagnostics/apk.txt
+
+      - name: Enable Android Binder devices
+        shell: bash
+        run: |
+          set -euxo pipefail
+          if ! sudo modprobe binder_linux; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe binder_linux
+          fi
+          modinfo binder_linux > diagnostics/binder.txt 2>&1 || true
+
+      - name: Start Redroid
+        shell: bash
+        run: |
+          set -euxo pipefail
+          docker pull redroid/redroid:12.0.0_64only-latest
+          docker run -d --name redroid --privileged \
+            -p 5555:5555 \
+            redroid/redroid:12.0.0_64only-latest \
+            androidboot.redroid_width=1080 \
+            androidboot.redroid_height=2280 \
+            androidboot.redroid_dpi=420 \
+            androidboot.redroid_gpu_mode=guest \
+            ro.product.model=25060RK16C \
+            ro.product.brand=REDMI \
+            ro.product.manufacturer=REDMI \
+            ro.build.tags=release-keys \
+            ro.build.characteristics=default
+
+      - name: Wait for Redroid
+        shell: bash
+        run: bash scripts/redroid-boot.sh diagnostics
+
+      - name: Install and launch app
+        shell: bash
+        run: |
+          set -euxo pipefail
+          adb disconnect 127.0.0.1:5555 > /dev/null 2>&1 || true
+          adb connect 127.0.0.1:5555
+          timeout --kill-after=5s 90s adb -s 127.0.0.1:5555 wait-for-device
+          adb -s 127.0.0.1:5555 install -r artifacts/cmcc.apk
+          for c in cn.richinfo.richpush.service.PushMessageService cn.richinfo.richpush.service.AppPushMessageService cn.richinfo.richpush.EnterService com.cmic.promopush.push.base.MqttService com.xiaomi.push.service.XMPushService; do
+            adb -s 127.0.0.1:5555 shell pm disable-user "com.greenpoint.android.mc10086.activity/$c" >/dev/null 2>&1 || true
+          done
+          adb -s 127.0.0.1:5555 shell am start -n \
+            com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity
+          sleep 15
+          adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity \
+            | tee diagnostics/app_pid.txt
+
+      - name: Start frida-server
+        shell: bash
+        run: |
+          set -euxo pipefail
+          adb -s 127.0.0.1:5555 root || true
+          sleep 3
+          adb connect 127.0.0.1:5555 || true
+          timeout --kill-after=5s 90s adb -s 127.0.0.1:5555 wait-for-device
+          adb -s 127.0.0.1:5555 shell id | tee diagnostics/adb-id.txt
+          FRIDA_VER="$(cat diagnostics/frida-version.txt | head -1 | tr -d '\r')"
+          echo "frida version: $FRIDA_VER"
+          curl -fsSL -m 600 -o frida-server.xz \
+            "https://github.com/frida/frida/releases/download/${FRIDA_VER}/frida-server-${FRIDA_VER}-android-arm64.xz"
+          xz -d -f frida-server.xz
+          adb -s 127.0.0.1:5555 push frida-server /data/local/tmp/frida-server
+          adb -s 127.0.0.1:5555 shell chmod 755 /data/local/tmp/frida-server
+          adb -s 127.0.0.1:5555 shell /data/local/tmp/frida-server > diagnostics/frida-server.log 2>&1 &
+          sleep 5
+          adb -s 127.0.0.1:5555 shell ps -A | grep frida-server | tee diagnostics/frida-process.txt
+
+      - name: Hook WebView and claim 2GB
+        shell: bash
+        env:
+          RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
+          MODE: claim
+          SMS_CODES: ""
+          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          RELAY_ACCOUNT: ""
+        run: |
+          set -euxo pipefail
+          PID="$(head -1 diagnostics/app_pid.txt | awk '{print $1}' | tr -d '\r')"
+          if [ -z "$PID" ]; then
+            sleep 10
+            PID="$(adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity | awk '{print $1}' | tr -d '\r')"
+          fi
+          echo "pid=$PID" | tee diagnostics/app_pid.txt
+          test -n "$PID"
+          adb -s 127.0.0.1:5555 shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+          adb -s 127.0.0.1:5555 exec-out cat /sdcard/window.xml > diagnostics/ui-start.xml 2>/dev/null || true
+          python - <<'PY'
+          import re, subprocess
+          s = open("diagnostics/ui-start.xml", encoding="utf-8", errors="ignore").read()
+          for m in re.finditer(r'text="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s):
+              t = m.group(1)
+              if t.strip() in ("同意", "同意并继续", "同意并授权", "接受", "知道了", "确定"):
+                  x = (int(m.group(2)) + int(m.group(4))) // 2
+                  y = (int(m.group(3)) + int(m.group(5))) // 2
+                  print("tap", t, x, y, flush=True)
+                  subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(x), str(y)], check=False)
+                  break
+          PY
+          sleep 25
+          npm install --silent frida-compile frida-java-bridge
+          npx frida-compile scripts/hook_webview.js -o scripts/hook_webview.bundle.js
+          npx frida-compile scripts/bridge_hook.js -o scripts/bridge_hook.bundle.js
+          timeout --kill-after=5s 280s python scripts/frida_webview_hook.py "$PID" 2>&1 | tee diagnostics/frida-webview-hook.log
+
+      - name: Collect diagnostics
+        if: always()
+        shell: bash
+        run: |
+          docker logs --timestamps redroid > diagnostics/redroid.log 2>&1 || true
+          timeout --kill-after=2s 15s docker exec redroid \
+            /system/bin/logcat -b all -d > diagnostics/logcat.txt 2>&1 || true
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netage-${{ github.run_id }}
+          path: |
+            dex_dump/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ─────────────────────────────────────────────────────────────
+  # 2. 体验官 3GB 领取：camoufox（Firefox）+ xvfb，非 CDP 过瑞数
+  # ─────────────────────────────────────────────────────────────
+  tyfree:
+    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'tyfree') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -38,38 +225,163 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: 安装依赖
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euxo pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb fonts-noto-cjk
+          sudo apt-get install -y -qq libgtk-3-0 libdbus-glib-1-2 libx11-xcb1 libxt6
+          sudo apt-get install -y -qq libasound2t64 2>/dev/null || sudo apt-get install -y -qq libasound2
+          python -m camoufox fetch
 
-      - name: 执行领取
+      - name: 领取体验官 3GB
         env:
-          CMCC_ACCOUNTS_JSON: ${{ secrets.CMCC_ACCOUNTS_JSON }}
-          CMCC_COOKIE_BJ: ${{ secrets.CMCC_COOKIE_BJ }}
-          CMCC_COOKIE_COC: ${{ secrets.CMCC_COOKIE_COC }}
-          CMCC_STORAGE_STATE_B64: ${{ secrets.CMCC_STORAGE_STATE_B64 }}
-          CMCC_NOTIFY_WEBHOOK: ${{ secrets.CMCC_NOTIFY_WEBHOOK }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          HEADED: ${{ vars.CMCC_HEADED }}
-          ONLY: ${{ inputs.only }}
+          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          ARGS=(--all)
-          if [ -n "$ONLY" ]; then
-            IFS=',' read -ra IDS <<< "$ONLY"
-            for id in "${IDS[@]}"; do ARGS+=(--only "$id"); done
+          set -euxo pipefail
+          SMS_URL="https://sms.axs.dpdns.org/latest?token=${RELAY_TOKEN}"
+          set +e
+          PROBE_ARG=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            PROBE_ARG="--probe"
+            echo "::warning::演练模式：只测 sendDXSMS，不领取"
           fi
-          if [ "$HEADED" = "1" ]; then
-            xvfb-run -a python claim.py "${ARGS[@]}"
-          else
-            python claim.py "${ARGS[@]}"
+          xvfb-run -a python claim_bj.py \
+            --phone "$PHONE" \
+            --sms http --sms-url "$SMS_URL" \
+            --captcha ocr \
+            --engine camoufox \
+            --state .bj_state.json \
+            $PROBE_ARG \
+            --out artifacts 2>&1 | tee diagnostics-tyfree.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          echo "tyfree exit code: $RC"
+          if [ "$RC" = "3" ]; then
+            echo "::warning::本月已领取体验官权益，跳过（非失败）"
+            exit 0
           fi
+          exit "$RC"
 
-      - name: 上传截图与页面快照
+      - name: 上传诊断
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: claim-artifacts-${{ github.run_id }}
-          path: artifacts/
-          if-no-files-found: ignore
+          name: tyfree-${{ github.run_id }}
+          path: |
+            artifacts/
+            diagnostics-tyfree.log
+          if-no-files-found: warn
           retention-days: 14
+
+  # ─────────────────────────────────────────────────────────────
+  # 3. 流量券兑换：直调卡券中心 API + 天爱滑块自动重登
+  # ─────────────────────────────────────────────────────────────
+  coupon:
+    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'coupon') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python -m pip install -q --upgrade pip
+          python -m pip install -q cryptography playwright pynacl
+          python -m playwright install --with-deps chromium
+
+      - name: Restore login state
+        shell: bash
+        env:
+          STATE_DEFAULT: ${{ secrets.COUPON_STATE_JSON }}
+          STATE_6912: ${{ secrets.COUPON_STATE_6912 }}
+          STATE_8743: ${{ secrets.COUPON_STATE_8743 }}
+          STATE_SECRET: ${{ inputs.state_secret || 'COUPON_STATE_8743' }}
+        run: |
+          set -euxo pipefail
+          case "${STATE_SECRET}" in
+            COUPON_STATE_6912) STATE="${STATE_6912}" ;;
+            COUPON_STATE_8743) STATE="${STATE_8743}" ;;
+            *) STATE="${STATE_DEFAULT}" ;;
+          esac
+          if [ -z "${STATE}" ]; then
+            echo "::error::state secret ${STATE_SECRET} is missing"
+            exit 1
+          fi
+          printf '%s' "${STATE}" > tools/coupon_center_state.json
+          python - <<'PY'
+          import json
+          d = json.load(open('tools/coupon_center_state.json', encoding='utf-8'))
+          print('state cookies', len(d.get('cookies', [])))
+          PY
+
+      - name: Ensure login state valid
+        shell: bash
+        env:
+          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STATE_SECRET: ${{ inputs.state_secret || 'COUPON_STATE_8743' }}
+        run: |
+          set -euxo pipefail
+          python tools/ensure_login.py --phone "$PHONE" --out tools/coupon_center_state.json
+          if [ -f .ensure_login_refreshed ]; then
+            python - <<'PY'
+            import base64, json, os, urllib.request
+            from nacl.public import PublicKey, SealedBox
+            token = os.environ["GH_TOKEN"]
+            repo = os.environ.get("GITHUB_REPOSITORY", "Axszv/cmcc-auto-claim")
+            name = os.environ.get("STATE_SECRET") or "COUPON_STATE_JSON"
+            H = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "User-Agent": "workbuddy", "Content-Type": "application/json"}
+            key = json.load(urllib.request.urlopen(urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/actions/secrets/public-key", headers=H), timeout=20))
+            value = open("tools/coupon_center_state.json", encoding="utf-8").read()
+            box = SealedBox(PublicKey(base64.b64decode(key["key"])))
+            enc = base64.b64encode(box.encrypt(value.encode())).decode()
+            body = json.dumps({"encrypted_value": enc, "key_id": key["key_id"]}).encode()
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/actions/secrets/{name}",
+                data=body, headers=H, method="PUT")
+            with urllib.request.urlopen(req, timeout=20) as r:
+                print("secret refreshed", name, r.status)
+            PY
+          fi
+
+      - name: Redeem coupon
+        shell: bash
+        env:
+          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          TARGET_NAME: "2GB"
+          RELAY_ACCOUNT: ""
+          SMS_CODES: ""
+          CHANNEL: "11"
+          DRY_RUN: ${{ inputs.dry_run }}
+          RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
+          SMS_TIMEOUT: "150"
+        run: |
+          set -euxo pipefail
+          python tools/coupon_api.py redeem 2>&1 | tee diagnostics-coupon.log
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coupon-${{ github.run_id }}
+          path: diagnostics-coupon.log
+          if-no-files-found: warn
+          retention-days: 30

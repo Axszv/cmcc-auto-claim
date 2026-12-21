@@ -360,3 +360,35 @@ keys/v1.0/get ×2 → needLoginPublic/getJtchannel → common/getChannelSource
 **结论**：这是瑞数 WASM 加密层对自动化环境的对抗（token 由 WASM 基于浏览器运行时环境生成，自动化环境下生成残缺）。HTTP 请求序列层面无法区分/伪造。
 
 新增 `--probe` 模式和 workflow probe 输入：走到二次验证页点发码后即停，绝不领取，用于安全诊断。
+
+## 22. camoufox 线上成功 + 三项需求整合（2026-12-21）
+
+### 体验官 3GB：camoufox 突破
+
+12-20 晚实验确认：手动 Edge 200；patchright（`launch` / `connect_over_cdp` / 真实 `mouse_event`）均 400 → 瑞数检测 CDP 连接本身。
+
+12-21 改 camoufox（Firefox 159 Linux）+ xvfb：
+- 线上 probe（8743）：sendDXSMS **200**
+- 线上真实领取：6912（run `50720412054`）、8743（run `50722174336`）均成功（`showBLJG` 200，重跑显示“您已领取其他权益 请下月再来哦～”）
+
+关键修复（都已提交）：
+- workflow 加 `engine` 输入（patchright/camoufox）+ `GITHUB_TOKEN`（camoufox fetch 避免 GitHub API 403）
+- Firefox 下 force click 不生效 → **JS click fallback**（`.ik.ik4`）
+- OCR `=?` 误识别为 `-7` → `strip_question_mark_noise()`（`cmcc/captcha.py`）
+- 结果判定改用 **`showBLJG 200`**（Firefox 下 proResultPage 白屏）
+- 本机 camoufox 白屏（Windows Firefox Vue 不渲染），线上 Linux 正常
+
+### 三项需求最终方案
+
+| 需求 | 方案 | 脚本 | 线上状态 |
+| --- | --- | --- | --- |
+| 体验官 3GB 领取 | camoufox + xvfb | `claim_bj.py` | ✅ 6912/8743 |
+| 网龄 2GB 领取 | ARM Redroid + Frida + ADB | `scripts/frida_webview_hook.py` | ✅ 8743 |
+| 流量券兑换 | 直调 API + 滑块重登 | `tools/coupon_api.py` | ✅ 1203/6912/8743 |
+
+### 整合流水线
+
+`monthly-claim.yml` 每月 1/2/3 日 10:00（北京时间）跑三个 job：
+- `netage`（ubuntu-24.04-arm）：网龄 2GB 领取（Redroid + Frida，mode=claim）
+- `tyfree`（ubuntu-latest）：体验官 3GB 领取（camoufox）
+- `coupon`（ubuntu-latest）：流量券兑换（ensure_login + coupon_api）

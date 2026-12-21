@@ -2,6 +2,38 @@
 
 中国移动活动的自动领取，跑在 GitHub Actions 上，支持多账号，领取后自动兑换流量券。
 
+## ✅ 三项需求最终方案（2026-12-21）
+
+| 需求 | 方案 | 脚本 / 工作流 | 线上状态 |
+| --- | --- | --- | --- |
+| 体验官 3GB 领取 | **camoufox（Firefox 159 Linux）+ xvfb** | `claim_bj.py` / `bj-claim.yml` | ✅ 两次真实领取成功（6912、8743） |
+| 网龄 2GB 领取 | **ARM runner + root Redroid + Frida + ADB 坐标点击** | `scripts/frida_webview_hook.py` / `dex-dump.yml` | ✅ 线上跑通（8743） |
+| 流量券兑换 | **直调卡券中心 API（AES）+ 天爱滑块自动重登** | `tools/coupon_api.py` + `tools/ensure_login.py` / `coupon-direct-api.yml` | ✅ 线上跑通（1203、6912、8743） |
+
+### 要点（改代码前先看）
+
+**体验官 3GB（北京移动）**
+- 引擎必须用 **camoufox（Firefox）**，不能用 patchright/Playwright：瑞数检测 CDP 连接本身——`launch_persistent_context`、`connect_over_cdp`、甚至真实 `mouse_event` 点击（`isTrusted=true`）都 400；camoufox 非 CDP 协议能过。
+- Firefox 下 `force click` 对 `.ik.ik4`（开心收下）不生效（弹窗不关），必须有 **JS click fallback**。
+- 图形验证码 OCR 去噪：`=?` 常被识别成 `-7`（`10-5=?` → `10-5-7`），`cmcc/captcha.py` 的 `strip_question_mark_noise()` 去掉末尾 `-7`/`7`。
+- 办理成功判据：`showBLJG` 接口 200（Firefox 下 `proResultPage` 白屏，body 读不到“办理成功”）。
+- 两段短信：登录随机密码（短信①，10086910）+ 办理验证码（短信②，10086），relay + `ts` 基线跳过旧码。
+- 线上装 camoufox 要传 `GITHUB_TOKEN`，否则 `camoufox fetch` 触发 GitHub API 403 限流。
+- 本机 Windows camoufox 白屏（Vue 不渲染），线上 Linux 正常。
+
+**网龄 2GB（中国移动网龄成长计划）**
+- H5 依赖 App 原生 JS Bridge（`leadeon.*`）和 App 登录态，PC 浏览器（含 camoufox）无法完成。
+- 方案：`ubuntu-24.04-arm` + root Redroid + Frida 17 hook + 系统 WebView JS RPC + ADB 坐标点击。
+- 坐标按 1080×2280 标定，换设备/版本需重新标定；两段短信（登录码 + 领取安全码）。
+- 详见 `docs/claim-2gb-runbook.md`。
+
+**流量券兑换**
+- 直调卡券中心 API（AES-CBC/GCM + 双层 base64），不依赖 Redroid / 真机 ADB。
+- 券类型：`ll01/001`（流量券，channel 11）与 `qy01/004`（权益券，`rightsCouponsUse`，channelId 必须 12）。
+- 发码用页面原生 `newCoupon.sendSms`（msgType=05），relay 收码。
+- 登录态会过期：`tools/ensure_login.py` 用天爱滑块 + relay 自动重登，新 state 通过 GitHub API 写回同名 Secret。
+- 查询 `status="1,8,9,21"`（对应 App「可使用」tab）。
+
 ## 🆕 App 自动化通道（Redroid，免费）
 
 参考 `Axszv/etalien-online-runner` 的方案：GitHub 提供**原生 ARM runner** `ubuntu-24.04-arm`，
