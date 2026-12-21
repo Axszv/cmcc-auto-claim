@@ -17,6 +17,14 @@ on:
         type: boolean
         required: false
         default: false
+      engine:
+        description: "浏览器引擎：patchright（Edge/CDP）或 camoufox（Firefox）"
+        type: choice
+        options:
+          - patchright
+          - camoufox
+        required: false
+        default: patchright
 
 permissions:
   contents: write
@@ -43,20 +51,28 @@ jobs:
 
       - name: 安装依赖
         shell: bash
+        env:
+          ENGINE: ${{ inputs.engine }}
         run: |
           set -euxo pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          # 12-14 实测：体验官二次发码 sendDXSMS 的 WASM 加密 token 只在
-          # Edge 指纹下被服务端接受（chromium 下同样请求返回 400）。
-          # 因此线上装 Microsoft Edge + patchright channel=msedge。
-          python -m patchright install chromium
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb fonts-noto-cjk wget gnupg ca-certificates
-          curl -sL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft.gpg
-          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/edge stable main" | sudo tee /etc/apt/sources.list.d/microsoft-edge.list
-          sudo apt-get update -qq && sudo apt-get install -y -qq microsoft-edge-stable
-          microsoft-edge --version
+          sudo apt-get install -y -qq xvfb fonts-noto-cjk
+          if [ "$ENGINE" = "camoufox" ]; then
+            # camoufox = 伪装指纹的 Firefox，用非 CDP 协议
+            sudo apt-get install -y -qq libgtk-3-0 libdbus-glib-1-2 libx11-xcb1 libxt6
+            sudo apt-get install -y -qq libasound2t64 2>/dev/null || sudo apt-get install -y -qq libasound2
+            python -m camoufox fetch
+          else
+            # patchright + Microsoft Edge（CDP 路线，12-14 本地成功过）
+            python -m patchright install chromium
+            sudo apt-get install -y -qq wget gnupg ca-certificates
+            curl -sL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft.gpg
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/edge stable main" | sudo tee /etc/apt/sources.list.d/microsoft-edge.list
+            sudo apt-get update -qq && sudo apt-get install -y -qq microsoft-edge-stable
+            microsoft-edge --version
+          fi
 
       # 不注入任何 state：12-14 本地成功时就是全新会话从头登录。
       # 实测复用 state 反而让活动页 body 为空。
@@ -66,6 +82,7 @@ jobs:
           PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
           RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENGINE: ${{ inputs.engine }}
         shell: bash
         run: |
           set -euxo pipefail
@@ -79,11 +96,15 @@ jobs:
             PROBE_ARG="--probe"
             echo "::warning::探测模式：只会点发码，不会领取"
           fi
+          CHANNEL_ARG=""
+          if [ "$ENGINE" = "patchright" ]; then
+            CHANNEL_ARG="--channel msedge"
+          fi
           xvfb-run -a python claim_bj.py \
             --phone "$PHONE" \
             --sms http --sms-url "$SMS_URL" \
             --captcha ocr \
-            --engine patchright --channel msedge \
+            --engine "$ENGINE" $CHANNEL_ARG \
             --state .bj_state.json \
             $PROBE_ARG \
             --out artifacts 2>&1 | tee diagnostics-bj-claim.log
