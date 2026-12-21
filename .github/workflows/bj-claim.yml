@@ -53,6 +53,7 @@ jobs:
         shell: bash
         env:
           ENGINE: ${{ inputs.engine }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euxo pipefail
           python -m pip install --upgrade pip
