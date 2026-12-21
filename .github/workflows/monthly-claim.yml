@@ -340,26 +340,7 @@ jobs:
           set -euxo pipefail
           python tools/ensure_login.py --phone "$PHONE" --out tools/coupon_center_state.json
           if [ -f .ensure_login_refreshed ]; then
-            python - <<'PY'
-            import base64, json, os, urllib.request
-            from nacl.public import PublicKey, SealedBox
-            token = os.environ["GH_TOKEN"]
-            repo = os.environ.get("GITHUB_REPOSITORY", "Axszv/cmcc-auto-claim")
-            name = os.environ.get("STATE_SECRET") or "COUPON_STATE_JSON"
-            H = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-                 "User-Agent": "workbuddy", "Content-Type": "application/json"}
-            key = json.load(urllib.request.urlopen(urllib.request.Request(
-                f"https://api.github.com/repos/{repo}/actions/secrets/public-key", headers=H), timeout=20))
-            value = open("tools/coupon_center_state.json", encoding="utf-8").read()
-            box = SealedBox(PublicKey(base64.b64decode(key["key"])))
-            enc = base64.b64encode(box.encrypt(value.encode())).decode()
-            body = json.dumps({"encrypted_value": enc, "key_id": key["key_id"]}).encode()
-            req = urllib.request.Request(
-                f"https://api.github.com/repos/{repo}/actions/secrets/{name}",
-                data=body, headers=H, method="PUT")
-            with urllib.request.urlopen(req, timeout=20) as r:
-                print("secret refreshed", name, r.status)
-          PY
+            python tools/refresh_state_secret.py
           fi
 
       - name: Redeem coupon
