@@ -556,7 +556,14 @@ def main() -> None:
             )
         return
 
-    redeem(args.phone, args.want)
+    try:
+        redeem(args.phone, args.want)
+    except RuntimeError as exc:
+        if "coupon not found" in str(exc):
+            # 本月已兑换过 / 还没领到券：正常跳过，不算失败
+            print(f"[redeem] no target coupon, skip: {exc}", flush=True)
+            return
+        raise
 
 
 if __name__ == "__main__":
