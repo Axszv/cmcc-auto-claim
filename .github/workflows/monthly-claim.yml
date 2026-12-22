@@ -15,13 +15,13 @@ on:
   workflow_dispatch:
     inputs:
       phone:
-        description: "手机号（留空用 CMCC_PHONE Secret）"
+        description: "只跑指定手机号（留空=全部 4 个号：1203/6912/8743/18310992051）"
         required: false
         default: ""
       state_secret:
-        description: "卡券登录态 Secret 名（COUPON_STATE_JSON / COUPON_STATE_6912 / COUPON_STATE_8743）"
+        description: "（已废弃：登录态 Secret 自动按手机号推导）"
         required: false
-        default: "COUPON_STATE_8743"
+        default: ""
       only:
         description: "只跑指定任务：netage,tyfree,coupon（逗号分隔，留空=全部）"
         required: false
@@ -49,6 +49,10 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   netage:
     if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'netage') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event.inputs.phone != '' && format('[{{"phone":"{0}"}}]', github.event.inputs.phone) || '[{"phone":"13691121203"},{"phone":"13611136912"},{"phone":"13681128743"},{"phone":"18310992051"}]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
 
@@ -158,7 +162,7 @@ jobs:
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
           MODE: claim
           SMS_CODES: ""
-          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          PHONE: ${{ matrix.phone }}
           RELAY_ACCOUNT: ""
         run: |
           set -euxo pipefail
@@ -213,6 +217,10 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   tyfree:
     if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'tyfree') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event.inputs.phone != '' && format('[{{"phone":"{0}"}}]', github.event.inputs.phone) || '[{"phone":"13691121203"},{"phone":"13611136912"},{"phone":"13681128743"},{"phone":"18310992051"}]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -241,7 +249,7 @@ jobs:
 
       - name: 领取体验官 3GB
         env:
-          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          PHONE: ${{ matrix.phone }}
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
         shell: bash
@@ -288,6 +296,10 @@ jobs:
   coupon:
     needs: [netage]
     if: ${{ always() && (github.event.inputs.only == '' || contains(github.event.inputs.only, 'coupon')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event.inputs.phone != '' && format('[{{"phone":"{0}"}}]', github.event.inputs.phone) || '[{"phone":"13691121203"},{"phone":"13611136912"},{"phone":"13681128743"},{"phone":"18310992051"}]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -309,19 +321,21 @@ jobs:
       - name: Restore login state
         shell: bash
         env:
+          PHONE: ${{ matrix.phone }}
           STATE_DEFAULT: ${{ secrets.COUPON_STATE_JSON }}
           STATE_6912: ${{ secrets.COUPON_STATE_6912 }}
           STATE_8743: ${{ secrets.COUPON_STATE_8743 }}
           STATE_183: ${{ secrets.COUPON_STATE_18310992051 }}
-          STATE_SECRET: ${{ inputs.state_secret || 'COUPON_STATE_8743' }}
         run: |
           set -euxo pipefail
-          case "${STATE_SECRET}" in
-            COUPON_STATE_6912) STATE="${STATE_6912}" ;;
-            COUPON_STATE_8743) STATE="${STATE_8743}" ;;
-            COUPON_STATE_18310992051) STATE="${STATE_183}" ;;
-            *) STATE="${STATE_DEFAULT}" ;;
+          case "${PHONE}" in
+            13691121203) STATE_SECRET="COUPON_STATE_JSON"; STATE="${STATE_DEFAULT}" ;;
+            13611136912) STATE_SECRET="COUPON_STATE_6912"; STATE="${STATE_6912}" ;;
+            13681128743) STATE_SECRET="COUPON_STATE_8743"; STATE="${STATE_8743}" ;;
+            18310992051) STATE_SECRET="COUPON_STATE_18310992051"; STATE="${STATE_183}" ;;
+            *) STATE_SECRET="COUPON_STATE_JSON"; STATE="${STATE_DEFAULT}" ;;
           esac
+          echo "STATE_SECRET=${STATE_SECRET}" >> "$GITHUB_ENV"
           if [ -z "${STATE}" ]; then
             echo "::error::state secret ${STATE_SECRET} is missing"
             exit 1
@@ -336,10 +350,10 @@ jobs:
       - name: Ensure login state valid
         shell: bash
         env:
-          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          PHONE: ${{ matrix.phone }}
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
-          STATE_SECRET: ${{ inputs.state_secret || 'COUPON_STATE_8743' }}
+          STATE_SECRET: ${{ env.STATE_SECRET }}
         run: |
           set -euxo pipefail
           python tools/ensure_login.py --phone "$PHONE" --out tools/coupon_center_state.json
@@ -350,7 +364,7 @@ jobs:
       - name: Redeem coupon
         shell: bash
         env:
-          PHONE: ${{ inputs.phone || secrets.CMCC_PHONE }}
+          PHONE: ${{ matrix.phone }}
           TARGET_NAME: "2GB"
           RELAY_ACCOUNT: ""
           SMS_CODES: ""
