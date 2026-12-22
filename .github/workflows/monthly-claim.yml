@@ -51,10 +51,11 @@ jobs:
     if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'netage') }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include: ${{ fromJSON(github.event.inputs.phone != '' && format('[{{"phone":"{0}"}}]', github.event.inputs.phone) || '[{"phone":"13691121203"},{"phone":"13611136912"},{"phone":"13681128743"},{"phone":"18310992051"}]') }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v4
@@ -219,10 +220,11 @@ jobs:
     if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'tyfree') }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include: ${{ fromJSON(github.event.inputs.phone != '' && format('[{{"phone":"{0}"}}]', github.event.inputs.phone) || '[{"phone":"13691121203"},{"phone":"13611136912"},{"phone":"13681128743"},{"phone":"18310992051"}]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -298,10 +300,11 @@ jobs:
     if: ${{ always() && (github.event.inputs.only == '' || contains(github.event.inputs.only, 'coupon')) }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include: ${{ fromJSON(github.event.inputs.phone != '' && format('[{{"phone":"{0}"}}]', github.event.inputs.phone) || '[{"phone":"13691121203"},{"phone":"13611136912"},{"phone":"13681128743"},{"phone":"18310992051"}]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
