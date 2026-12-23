@@ -8,10 +8,8 @@ name: 移动活动月度领取
 # 2026-12-21 三项均已线上真实跑通，方案与要点见 README 顶部 / docs/claim-2gb-runbook.md。
 
 on:
-  schedule:
-    # 北京时间每月 1/2/3 日 10:00。脚本幂等（已领取会跳过），连跑三天兜住 cron 延迟。
-    # 网龄 2GB 券领取后基本当时到账，coupon job 用 needs 等 netage 完成即可。
-    - cron: "0 2 1,2,3 * *"
+  # 定时触发由 cron-job.org 负责（jobId 9144676，每月 1 日 02:00 北京时间），
+  # GitHub Actions 自带 schedule 延迟太大（常延迟 10-30 分钟），已去掉。
   workflow_dispatch:
     inputs:
       phone:
