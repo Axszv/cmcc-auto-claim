@@ -124,7 +124,7 @@ jobs:
           sleep 2
           adb -s 127.0.0.1:5555 shell am start -n             com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity
           sleep 12
-          PID="$(adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity | awk '{print $1}' | tr -d '')"
+          PID="$(adb -s 127.0.0.1:5555 shell pidof com.greenpoint.android.mc10086.activity | awk '{print $1}' | tr -d '\r')"
           echo "pid=$PID" | tee diagnostics/app_pid.txt
           timeout --kill-after=5s 70s python scripts/frida_webview_hook.py "$PID"             2>&1 | tee diagnostics/frida-webview-hook.log
 
