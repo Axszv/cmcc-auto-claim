@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       apk_url:
-        description: Optional direct APK URL; empty uses fixtures/cmcc.apk from Git LFS
+        description: Optional direct APK URL; empty uses official China Mobile download URL
         required: false
         default: ""
 
@@ -26,8 +26,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          lfs: true
 
       - uses: actions/setup-python@v5
         with:

@@ -43,7 +43,7 @@
 - 启动等待：`scripts/redroid-boot.sh`
 - adb UI 工具：`app/ui.py`（uiautomator dump + input tap，不用 Appium）
 - 探测入口：`app/probe.py`（dump 首页 / 网龄页的 XML + 截图到 artifact）
-- APK：`fixtures/cmcc.apk`（139MB，通过 Git LFS 存储；也可走 `apk_url` 输入）
+- APK：线上 `app-probe.yml` 直接 curl 官方地址下载（`apk_url` 可覆盖）
 
 包名 / 入口：
 
