@@ -150,13 +150,24 @@ def main() -> int:
     if state_exists:
         print(f"[info] 复用登录态 {state_path}", flush=True)
 
+    marker = Path(".state_refreshed")
+    try:
+        marker.unlink()
+    except FileNotFoundError:
+        pass
+
     def run_on(context, page):
         page.set_default_timeout(20000)
+        result = None
         try:
-            return bj_tyfree.run(page, args.phone, out_dir, captcha_solver, sms_provider,
-                                 probe=args.probe)
+            result = bj_tyfree.run(page, args.phone, out_dir, captcha_solver, sms_provider,
+                                   probe=args.probe)
+            return result
         finally:
             bj_tyfree.save_state(context, state_path)
+            if result is not None and getattr(result, "fresh_login", False):
+                marker.write_text(str(state_path), encoding="utf-8")
+                print("[state] fresh login succeeded, state saved for secret sync", flush=True)
 
     if args.engine == "patchright":
         # 2026-12-14 实测成功的确切配置（tools/patchright_probe.py）：

@@ -9,6 +9,7 @@ var JsCallback = null;
 var USER_TOKEN = '';
 
 const PHONE = '13681128743';
+const INJECT_COOKIES = null;
 const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
 
 function hookGetter(clsName) {
@@ -92,6 +93,24 @@ Java.perform(function () {
         console.log('[hook] CookieManager hooked');
     } catch (e) {
         console.log('[hook] CookieManager err ' + e);
+    }
+
+    try {
+        if (INJECT_COOKIES) {
+            var cmInj = Java.use('android.webkit.CookieManager').getInstance();
+            Object.keys(INJECT_COOKIES).forEach(function (u) {
+                var raw = String(INJECT_COOKIES[u] || '');
+                raw.split(';').forEach(function (part) {
+                    part = part.trim();
+                    if (!part) return;
+                    try { cmInj.setCookie(u, part); } catch (e) {}
+                });
+                console.log('[hook] injected cookies for ' + u + ' len=' + raw.length);
+            });
+            try { cmInj.flush(); } catch (e) {}
+        }
+    } catch (e) {
+        console.log('[hook] inject cookies err ' + e);
     }
 
     try {

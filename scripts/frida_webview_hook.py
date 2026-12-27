@@ -200,6 +200,36 @@ def redeem_flow(script, finalize):
     redeem_tail(script, finalize)
 
 
+def login_state(script):
+    return str(js_eval(
+        script,
+        "(function(){var n=document.querySelector('img[src*=\"noLogin.png\"]');"
+        "var i=document.querySelector('.o-input');var c=document.querySelector('.c-input');"
+        "return (n||i||c)?'NOLOGIN':'OTHER'})()",
+    ))
+
+
+def export_cookies(script):
+    cookies = {}
+    for url in ("https://dev.coc.10086.cn", "https://clientaccess.10086.cn"):
+        try:
+            val = script.exports_sync.cookies(url)
+        except Exception as e:
+            val = ""
+            print("[state] cookie read err", url, e, flush=True)
+        if val and not str(val).startswith("err"):
+            cookies[url] = str(val)
+    data = {"phone": PHONE, "saved_at": int(time.time()), "cookies": cookies}
+    out = os.environ.get("STATE_OUT", "")
+    if out:
+        path = pathlib.Path(out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        dev = cookies.get("https://dev.coc.10086.cn", "")
+        print("[state] saved", out, "has_user_token=", "User-Token=" in dev, "len=", len(dev), flush=True)
+    return data
+
+
 def drive_login(script):
     print("[login] wait for H5 url", flush=True)
     end = time.time() + 40
@@ -220,9 +250,11 @@ def drive_login(script):
         print("[login] select err", e, flush=True)
 
     dump_page_text(script, "initial")
-    r = js_eval(script, "document.querySelector('img[src*=\"noLogin.png\"]')?'NOLOGIN':'OTHER'")
+    r = login_state(script)
     print("[login] state", r, flush=True)
-    if "NOLOGIN" in str(r):
+    exported = False
+
+    if "NOLOGIN" in r:
         app_login_js = (
             "(function(){function walk(vm,d){if(!vm||d>12)return null;"
             "if(typeof vm.checkLoginApp==='function')return vm;"
@@ -234,67 +266,90 @@ def drive_login(script):
         print("[login] checkLoginApp", js_eval(script, app_login_js), flush=True)
         time.sleep(10)
         dump_page_text(script, "afterAppLogin")
-        r = js_eval(script, "document.querySelector('img[src*=\"noLogin.png\"]')?'NOLOGIN':'OTHER'")
+        r = login_state(script)
         print("[login] state2", r, flush=True)
-    if "NOLOGIN" in str(r):
+
+    if "NOLOGIN" in r:
         print("[login] click noLogin", js(script, "(function(){var i=document.querySelector('img[src*=\"noLogin.png\"]');if(i)i.click();return 'clicked'})()"), flush=True)
         time.sleep(6)
         dump_page_text(script, "afterNoLogin")
 
-    base = int(relay_latest().get("ts") or 0)
-    print("[login] baseline", base, flush=True)
-    fill = (
-        "(function(){var i=document.querySelector('.o-input');"
-        "if(!i)return 'no-input';"
-        "var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
-        "setter.call(i,'%s');"
-        "i.dispatchEvent(new Event('input',{bubbles:true}));"
-        "i.dispatchEvent(new Event('change',{bubbles:true}));"
-        "var c=document.querySelector('img.circle');if(c)c.click();"
-        "return 'filled'})()" % PHONE
-    )
-    print("[login] fill", js(script, fill), flush=True)
-    time.sleep(3)
-    print("[login] check", js_eval(script, "JSON.stringify({phone:document.querySelector('.o-input')?document.querySelector('.o-input').value:'',cls:document.querySelector('.sfx')?document.querySelector('.sfx').className:''})"), flush=True)
-    dump_page_text(script, "filled")
-    send_js = (
-        "(function(){var b=document.querySelector('.sfx');if(!b)return 'no-send';"
-        "b.classList.remove('disabledBtn');b.disabled=false;"
-        "b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));"
-        "return 'clicked '+b.className})()"
-    )
-    print("[login] send", js(script, send_js), flush=True)
-    time.sleep(2)
-    print("[login] send2", js(script, send_js), flush=True)
-    dump_page_text(script, "sent")
-
-    code = next_manual_code()
-    end = time.time() + 120
-    while not code and time.time() < end:
-        rec = relay_latest()
-        ts = int(rec.get("ts") or 0)
-        c = str(rec.get("code") or "")
-        if ts > base and re.fullmatch(r"\d{6}", c):
-            code = c
-            print("[login] sms", c, str(rec.get("text", ""))[:80], flush=True)
-            break
+        base = int(relay_latest().get("ts") or 0)
+        print("[login] baseline", base, flush=True)
+        fill = (
+            "(function(){var i=document.querySelector('.o-input');"
+            "if(!i)return 'no-input';"
+            "var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+            "setter.call(i,'%s');"
+            "i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "i.dispatchEvent(new Event('change',{bubbles:true}));"
+            "var c=document.querySelector('img.circle');if(c)c.click();"
+            "return 'filled'})()" % PHONE
+        )
+        print("[login] fill", js(script, fill), flush=True)
         time.sleep(3)
-    if not code:
-        print("[login] NO CODE", flush=True)
-        return
+        print("[login] check", js_eval(script, "JSON.stringify({phone:document.querySelector('.o-input')?document.querySelector('.o-input').value:'',cls:document.querySelector('.sfx')?document.querySelector('.sfx').className:''})"), flush=True)
+        dump_page_text(script, "filled")
+        send_js = (
+            "(function(){var b=document.querySelector('.sfx');if(!b)return 'no-send';"
+            "b.classList.remove('disabledBtn');b.disabled=false;"
+            "b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));"
+            "return 'clicked '+b.className})()"
+        )
+        print("[login] send", js(script, send_js), flush=True)
+        time.sleep(2)
+        print("[login] send2", js(script, send_js), flush=True)
+        dump_page_text(script, "sent")
 
-    submit = (
-        "(function(){var e=document.querySelector('.c-input');"
-        "if(!e)return 'no-code-input';"
-        "e.value='%s';"
-        "e.dispatchEvent(new Event('input',{bubbles:true}));"
-        "e.dispatchEvent(new Event('change',{bubbles:true}));"
-        "var b=document.querySelector('.login-btn');if(b)b.click();"
-        "return 'submitted'})()" % code
-    )
-    print("[login] submit", js(script, submit), flush=True)
-    time.sleep(15)
-    dump_page_text(script, "loggedIn")
+        code = next_manual_code()
+        end = time.time() + 120
+        while not code and time.time() < end:
+            rec = relay_latest()
+            ts = int(rec.get("ts") or 0)
+            c = str(rec.get("code") or "")
+            if ts > base and re.fullmatch(r"\d{6}", c):
+                code = c
+                print("[login] sms", c, str(rec.get("text", ""))[:80], flush=True)
+                break
+            time.sleep(3)
+        if not code:
+            print("[login] NO CODE", flush=True)
+            return
+
+        submit = (
+            "(function(){var e=document.querySelector('.c-input');"
+            "if(!e)return 'no-code-input';"
+            "e.value='%s';"
+            "e.dispatchEvent(new Event('input',{bubbles:true}));"
+            "e.dispatchEvent(new Event('change',{bubbles:true}));"
+            "var b=document.querySelector('.login-btn');if(b)b.click();"
+            "return 'submitted'})()" % code
+        )
+        print("[login] submit", js(script, submit), flush=True)
+        time.sleep(15)
+        dump_page_text(script, "loggedIn")
+        r = login_state(script)
+        if "NOLOGIN" in r:
+            time.sleep(10)
+            r = login_state(script)
+        if "NOLOGIN" in r:
+            print("[login] LOGIN FAILED (still NOLOGIN)", flush=True)
+            return
+        print("[login] fresh login success", flush=True)
+        export_cookies(script)
+        exported = True
+    else:
+        print("[login] already logged in (restored cookie), skip sms login", flush=True)
+        export_cookies(script)
+        exported = True
+
+    if not exported:
+        print("[login] already logged in (app bridge), skip sms login", flush=True)
+        export_cookies(script)
+
+    if MODE == "login_probe":
+        print("[runner] login_probe done (no claim)", flush=True)
+        return
 
     if MODE in ("probe", "redeem", "capture"):
         print("[runner] mode", MODE, flush=True)
@@ -385,12 +440,9 @@ def drive_login(script):
         dump_page_text(script, "redeem-coupon-center")
         redeem_tail(script, finalize=True)
 
+    export_cookies(script)
     js(script, "document.title='DONE'")
-    try:
-        ck = script.exports_sync.cookies("https://dev.coc.10086.cn")
-        print("[login] COOKIES", str(ck)[:1200], flush=True)
-    except Exception as e:
-        print("[login] cookie err", e, flush=True)
+
 
 
 def main():
@@ -424,7 +476,17 @@ def main():
         pid = int(sys.argv[1]) if len(sys.argv) > 1 else device.get_process(PKG).pid
         print("[runner] attach pid", pid, flush=True)
         session = device.attach(pid)
+        inject = {}
+        state_in = os.environ.get("STATE_IN", "")
+        if state_in and pathlib.Path(state_in).exists():
+            try:
+                state_data = json.loads(pathlib.Path(state_in).read_text(encoding="utf-8"))
+                inject = state_data.get("cookies") or {}
+                print("[state] loaded cookies for", list(inject.keys()), flush=True)
+            except Exception as e:
+                print("[state] load err", e, flush=True)
         script_src = SCRIPT.replace("const PHONE = '13681128743'", "const PHONE = '%s'" % PHONE)
+        script_src = script_src.replace("const INJECT_COOKIES = null;", "const INJECT_COOKIES = %s;" % json.dumps(inject))
         script = session.create_script(script_src)
         script.on("message", on_message)
         script.load()
