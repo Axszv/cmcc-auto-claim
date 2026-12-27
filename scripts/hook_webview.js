@@ -343,7 +343,7 @@ Java.perform(function () {
 });
 
 rpc.exports = {
-    set_cookies: function (obj) {
+    setCookies: function (obj) {
         try {
             var cm = Java.use('android.webkit.CookieManager').getInstance();
             var n = 0;
