@@ -491,11 +491,15 @@ def main():
             except Exception as e:
                 print("[state] load err", e, flush=True)
         script_src = SCRIPT.replace("const PHONE = '13681128743'", "const PHONE = '%s'" % PHONE)
-        script_src = script_src.replace("const INJECT_COOKIES = null;", "const INJECT_COOKIES = %s;" % json.dumps(inject))
         script = session.create_script(script_src)
         script.on("message", on_message)
         script.load()
         print("[runner] script loaded", flush=True)
+        if inject:
+            try:
+                print("[state] inject", script.exports_sync.set_cookies(inject), flush=True)
+            except Exception as e:
+                print("[state] inject err", e, flush=True)
     time.sleep(20)
     drive_login(script)
     time.sleep(20)

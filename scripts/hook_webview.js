@@ -9,7 +9,6 @@ var JsCallback = null;
 var USER_TOKEN = '';
 
 const PHONE = '13681128743';
-const INJECT_COOKIES = null;
 const COOKIE = 'JSESSIONID=7c0d0a52-8999-40ae-a5cd-c80ecc985a97; UID=mhrzf02f96d84eeeaebaa15c6c59d2f9; Comment=SessionServer-unity; Path=/;HTTPOnly; ticketID=POD9; Secure';
 
 function hookGetter(clsName) {
@@ -93,24 +92,6 @@ Java.perform(function () {
         console.log('[hook] CookieManager hooked');
     } catch (e) {
         console.log('[hook] CookieManager err ' + e);
-    }
-
-    try {
-        if (INJECT_COOKIES) {
-            var cmInj = Java.use('android.webkit.CookieManager').getInstance();
-            Object.keys(INJECT_COOKIES).forEach(function (u) {
-                var raw = String(INJECT_COOKIES[u] || '');
-                raw.split(';').forEach(function (part) {
-                    part = part.trim();
-                    if (!part) return;
-                    try { cmInj.setCookie(u, part); } catch (e) {}
-                });
-                console.log('[hook] injected cookies for ' + u + ' len=' + raw.length);
-            });
-            try { cmInj.flush(); } catch (e) {}
-        }
-    } catch (e) {
-        console.log('[hook] inject cookies err ' + e);
     }
 
     try {
@@ -362,6 +343,25 @@ Java.perform(function () {
 });
 
 rpc.exports = {
+    set_cookies: function (obj) {
+        try {
+            var cm = Java.use('android.webkit.CookieManager').getInstance();
+            var n = 0;
+            Object.keys(obj || {}).forEach(function (u) {
+                var raw = String(obj[u] || '');
+                raw.split(';').forEach(function (part) {
+                    part = part.trim();
+                    if (!part) return;
+                    try { cm.setCookie(u, part); n += 1; } catch (e) { console.log('[rpc] setCookie err ' + e); }
+                });
+                console.log('[rpc] injected cookies for ' + u + ' len=' + raw.length);
+            });
+            try { cm.flush(); } catch (e) {}
+            return 'set ' + n;
+        } catch (e) {
+            return 'err ' + e;
+        }
+    },
     js: function (code) {
         if (!WV_INSTANCE) return 'no-webview';
         PENDING_JS = code;
