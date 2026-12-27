@@ -70,7 +70,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq adb xz-utils unzip
           python -m pip install -q --upgrade pip
-          python -m pip install -q "frida==17.32.1" mitmproxy pynacl
+          python -m pip install -q "frida==17.32.1" mitmproxy
           python - <<'PY' | tee diagnostics/frida-version.txt
           import frida
           print(frida.__version__)
@@ -153,45 +153,14 @@ jobs:
           sleep 5
           adb -s 127.0.0.1:5555 shell ps -A | grep frida-server | tee diagnostics/frida-process.txt
 
-      - name: Restore netage login state
-        shell: bash
-        env:
-          PHONE: ${{ matrix.phone }}
-          STATE_1203: ${{ secrets.NETAGE_STATE_1203 }}
-          STATE_6912: ${{ secrets.NETAGE_STATE_6912 }}
-          STATE_8743: ${{ secrets.NETAGE_STATE_8743 }}
-          STATE_183: ${{ secrets.NETAGE_STATE_18310992051 }}
-        run: |
-          set -euo pipefail
-          case "${PHONE}" in
-            13691121203) NAME="NETAGE_STATE_1203"; VAL="${STATE_1203}" ;;
-            13611136912) NAME="NETAGE_STATE_6912"; VAL="${STATE_6912}" ;;
-            13681128743) NAME="NETAGE_STATE_8743"; VAL="${STATE_8743}" ;;
-            18310992051) NAME="NETAGE_STATE_18310992051"; VAL="${STATE_183}" ;;
-            *) NAME="NETAGE_STATE_${PHONE}"; VAL="" ;;
-          esac
-          echo "STATE_SECRET=${NAME}" >> "$GITHUB_ENV"
-          rm -f .netage_state.json
-          if [ -n "${VAL}" ]; then
-            printf '%s' "${VAL}" > .netage_state.json
-            SHA="$(sha256sum .netage_state.json | awk '{print $1}')"
-            echo "STATE_ORIG_SHA=${SHA}" >> "$GITHUB_ENV"
-            echo "restored ${NAME} ($(wc -c < .netage_state.json) bytes)"
-          else
-            echo "no saved netage state for ${PHONE} (first run will login)"
-          fi
-
       - name: Hook WebView and claim 2GB
         shell: bash
         env:
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
-          MODE: ${{ inputs.dry_run && 'login_probe' || 'claim' }}
+          MODE: claim
           SMS_CODES: ""
           PHONE: ${{ matrix.phone }}
           RELAY_ACCOUNT: ""
-          STATE_IN: .netage_state.json
-          STATE_OUT: .netage_state.json
-          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
         run: |
           set -euxo pipefail
           PID="$(head -1 diagnostics/app_pid.txt | awk '{print $1}' | tr -d '\r')"
@@ -219,15 +188,7 @@ jobs:
           npm install --silent frida-compile frida-java-bridge
           npx frida-compile scripts/hook_webview.js -o scripts/hook_webview.bundle.js
           npx frida-compile scripts/bridge_hook.js -o scripts/bridge_hook.bundle.js
-          set +e
           timeout --kill-after=5s 280s python scripts/frida_webview_hook.py "$PID" 2>&1 | tee diagnostics/frida-webview-hook.log
-          RC=${PIPESTATUS[0]}
-          set -e
-          echo "netage exit code: $RC"
-          if [ -f .netage_state.json ]; then
-            python tools/sync_state_secret.py --file .netage_state.json --secret "${STATE_SECRET:-NETAGE_STATE_1203}" --baseline-sha "${STATE_ORIG_SHA:-}"
-          fi
-          exit "$RC"
 
       - name: Collect diagnostics
         if: always()

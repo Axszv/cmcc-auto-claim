@@ -343,27 +343,6 @@ Java.perform(function () {
 });
 
 rpc.exports = {
-    setCookies: function (obj) {
-        var total = 0;
-        var mgrs = [];
-        try { mgrs.push(['webkit', Java.use('android.webkit.CookieManager').getInstance()]); } catch (e) {}
-        try { mgrs.push(['x5', Java.use('com.tencent.smtt.sdk.CookieManager').getInstance()]); } catch (e) {}
-        mgrs.forEach(function (pair) {
-            var tag = pair[0];
-            var cm = pair[1];
-            Object.keys(obj || {}).forEach(function (u) {
-                var raw = String(obj[u] || '');
-                raw.split(';').forEach(function (part) {
-                    part = part.trim();
-                    if (!part) return;
-                    try { cm.setCookie(u, part); total += 1; } catch (e) { console.log('[rpc] ' + tag + ' setCookie err ' + e); }
-                });
-                console.log('[rpc] injected ' + tag + ' cookies for ' + u + ' len=' + raw.length);
-            });
-            try { cm.flush(); } catch (e) {}
-        });
-        return 'set ' + total + ' mgrs=' + mgrs.map(function (p) { return p[0]; }).join(',');
-    },
     js: function (code) {
         if (!WV_INSTANCE) return 'no-webview';
         PENDING_JS = code;
@@ -420,16 +399,7 @@ rpc.exports = {
     },
     cookies: function (url) {
         try {
-            var parts = [];
-            try {
-                var a = Java.use('android.webkit.CookieManager').getInstance().getCookie(url);
-                if (a) parts.push(String(a));
-            } catch (e) {}
-            try {
-                var b = Java.use('com.tencent.smtt.sdk.CookieManager').getInstance().getCookie(url);
-                if (b && parts.indexOf(String(b)) < 0) parts.push(String(b));
-            } catch (e) {}
-            return parts.join('; ');
+            return Java.use('android.webkit.CookieManager').getInstance().getCookie(url);
         } catch (e) {
             return 'err ' + e;
         }

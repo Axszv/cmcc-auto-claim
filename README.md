@@ -20,11 +20,13 @@
 - 两段短信：登录随机密码（短信①，10086910）+ 办理验证码（短信②，10086），relay + `ts` 基线跳过旧码。
 - 线上装 camoufox 要传 `GITHUB_TOKEN`，否则 `camoufox fetch` 触发 GitHub API 403 限流。
 - 本机 Windows camoufox 白屏（Vue 不渲染），线上 Linux 正常。
+- **登录态持久化（2026-12-27 实测）**：按手机号存 GitHub Secret `TYFREE_STATE_1203` / `TYFREE_STATE_6912` / `TYFREE_STATE_8743` / `TYFREE_STATE_18310992051`（storage_state，含持久 cookie）。登录成功时 `claim_bj.py` 写 `.state_refreshed`，workflow 调 `tools/sync_state_secret.py` 用 `GH_PAT` 加密写回；下次运行前还原 `.bj_state.json`，有效则「已有登录态，跳过登录」（省掉图形验证码 + 短信①），失效自动回退重新登录。实测 1203：首次登录保存 7851 字节，4 分钟后重跑直接跳过登录。
 
 **网龄 2GB（中国移动网龄成长计划）**
 - H5 依赖 App 原生 JS Bridge（`leadeon.*`）和 App 登录态，PC 浏览器（含 camoufox）无法完成。
 - 方案：`ubuntu-24.04-arm` + root Redroid + Frida 17 hook + 系统 WebView JS RPC + ADB 坐标点击。
 - 坐标按 1080×2280 标定，换设备/版本需重新标定；两段短信（登录码 + 领取安全码）。
+- **登录态不能跨 run 复用（2026-12-27 实测）**：H5 的 `User-Token` 约 30 分钟过期，且与登录会话/设备/IP 绑定；把上次登录的 Cookie + localStorage 注入全新 Redroid（GitHub runner 每次 IP 不同）仍判 NOLOGIN，只能回退短信登录。所以网龄每月仍需要登录码 + 领取安全码两条短信。
 - 详见 `docs/claim-2gb-runbook.md`。
 
 **流量券兑换**
