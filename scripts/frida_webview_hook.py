@@ -201,11 +201,16 @@ def redeem_flow(script, finalize):
 
 
 def login_state(script):
+    # 判断放在 JS 里做，避免 Frida 回传中文编码不一致；返回 ASCII 状态。
     return str(js_eval(
         script,
-        "(function(){var n=document.querySelector('img[src*=\"noLogin.png\"]');"
-        "var i=document.querySelector('.o-input');var c=document.querySelector('.c-input');"
-        "return (n||i||c)?'NOLOGIN':'OTHER'})()",
+        "(function(){"
+        "var n=document.querySelector('img[src*=\"noLogin.png\"]');"
+        "if(n && (n.offsetParent!==null || n.getClientRects().length>0)) return 'NOLOGIN';"
+        "var t=document.body.innerText||'';"
+        "if(!t.trim()) return 'NOLOGIN';"
+        "if(t.indexOf('\\u6b63\\u5728\\u767b\\u5f55')>=0 || t.indexOf('\\u83b7\\u53d6\\u9a8c\\u8bc1\\u7801')>=0 || t.indexOf('\\u767b\\u5f55\\u540e')>=0) return 'NOLOGIN';"
+        "return 'OTHER'})()",
     ))
 
 
