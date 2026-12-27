@@ -47,6 +47,7 @@ class FlowResult:
     message: str = ""
     screenshot: str = ""
     steps: list[str] = field(default_factory=list)
+    fresh_login: bool = False
 
     def log(self, text: str) -> None:
         self.steps.append(text)
@@ -175,6 +176,7 @@ def _login(page, phone: str, result: FlowResult, out_dir: Path,
         return False
 
     result.log("登录成功，已回跳活动页")
+    result.fresh_login = True
     return True
 
 

@@ -238,12 +238,40 @@ jobs:
         run: |
           set -euxo pipefail
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt pynacl
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb fonts-noto-cjk
           sudo apt-get install -y -qq libgtk-3-0 libdbus-glib-1-2 libx11-xcb1 libxt6
           sudo apt-get install -y -qq libasound2t64 2>/dev/null || sudo apt-get install -y -qq libasound2
           python -m camoufox fetch
+
+      - name: Restore tyfree login state
+        shell: bash
+        env:
+          PHONE: ${{ matrix.phone }}
+          STATE_1203: ${{ secrets.TYFREE_STATE_1203 }}
+          STATE_6912: ${{ secrets.TYFREE_STATE_6912 }}
+          STATE_8743: ${{ secrets.TYFREE_STATE_8743 }}
+          STATE_183: ${{ secrets.TYFREE_STATE_18310992051 }}
+        run: |
+          set -euo pipefail
+          case "${PHONE}" in
+            13691121203) NAME="TYFREE_STATE_1203"; VAL="${STATE_1203}" ;;
+            13611136912) NAME="TYFREE_STATE_6912"; VAL="${STATE_6912}" ;;
+            13681128743) NAME="TYFREE_STATE_8743"; VAL="${STATE_8743}" ;;
+            18310992051) NAME="TYFREE_STATE_18310992051"; VAL="${STATE_183}" ;;
+            *) NAME="TYFREE_STATE_${PHONE}"; VAL="" ;;
+          esac
+          echo "STATE_SECRET=${NAME}" >> "$GITHUB_ENV"
+          rm -f .bj_state.json .state_refreshed
+          if [ -n "${VAL}" ]; then
+            printf '%s' "${VAL}" > .bj_state.json
+            SHA="$(sha256sum .bj_state.json | awk '{print $1}')"
+            echo "STATE_ORIG_SHA=${SHA}" >> "$GITHUB_ENV"
+            echo "restored ${NAME} ($(wc -c < .bj_state.json) bytes)"
+          else
+            echo "no saved tyfree state for ${PHONE} (first run will login)"
+          fi
 
       - name: 领取体验官 3GB
         env:
@@ -271,6 +299,11 @@ jobs:
           RC=${PIPESTATUS[0]}
           set -e
           echo "tyfree exit code: $RC"
+          if [ -f .state_refreshed ]; then
+            python tools/sync_state_secret.py --file .bj_state.json --secret "${STATE_SECRET:-TYFREE_STATE_1203}" --baseline-sha "${STATE_ORIG_SHA:-}"
+          else
+            echo "no fresh login this run, skip state sync"
+          fi
           if [ "$RC" = "3" ]; then
             echo "::warning::本月已领取体验官权益，跳过（非失败）"
             exit 0

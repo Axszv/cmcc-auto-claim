@@ -134,6 +134,12 @@ curl --ssl-no-revoke -sS -X POST \
 
 当前方案**不保留登录态，也没有 refresh 机制**：每次 workflow 都是全新 Redroid 容器 + 全新安装 APK，必须从登录短信码开始跑。领取安全验证码无法避免；登录码理论上可以省掉，但要额外做状态持久化。
 
+### 2026-12-27 持久化实测结论
+
+- **网龄（Redroid/H5）不可跨 run 复用**：在分支 `feat/state-persistence` 用 1203 实测：登录后导出 `CookieManager`（含 `User-Token`）和 `localStorage`（含 `loginExpireTime` 等 26 个 key），下次运行注入全新 Redroid 后页面仍判 NOLOGIN。原因：`User-Token` 约 30 分钟过期，且会话与登录时的设备/IP 绑定；GitHub 托管 runner 每次出口 IP 不同，跨 run 直接被判失效。注入同时覆盖系统 WebView 与 X5 `CookieManager` 也一样。**结论：网龄维持每次短信登录 + 领取安全码，不做持久化。**
+- **体验官（camoufox）已持久化**：`service.bj.10086.cn` 的 storage_state 可跨 runner 复用。按手机号存 Secret `TYFREE_STATE_*`：登录成功写回，下次运行前还原；有效则跳过图形验证码和短信①，失效自动回退重新登录。实测 1203：首次登录保存 7851 字节，4 分钟后重跑「已有登录态，跳过登录」。
+- **流量券（coupon）已持久化**：`COUPON_STATE_*` + `ensure_login.py` 自动滑块重登，见第 17 节。
+
 可选 hardening（按工作量）：
 
 1. **按号码持久化 H5 cookie**：登录成功后把 `CookieManager` 的 `User-Token`、相关 `dev.coc` cookie 导出；下次运行前通过 Frida `CookieManager.setCookie` 注入。用 `phone` 作为 cache key / secret 名做多号隔离。
