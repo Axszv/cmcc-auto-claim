@@ -6,8 +6,9 @@ name: 登录态保活检查
 # 失败会触发 GitHub 的 workflow 失败通知，相当于免费告警。
 
 on:
-  schedule:
-    - cron: "0 12 * * 0"   # 每周日 20:00（北京时间）
+  # 旧版 claim.py 的只读检查，依赖旧 secrets（CMCC_ACCOUNTS_JSON 等，均未配置），
+  # 已不参与现在的月度三项流程。2026-12-28 移除 GitHub schedule：
+  # 原 cron "0 12 * * 0"（周日 20:00 北京时间）常被 GitHub 延迟到周一凌晨并因缺少账号失败。
   workflow_dispatch:
 
 permissions:

@@ -184,7 +184,7 @@ GitHub 托管 runner 每次的出口 IP 都不一样（Azure 不同机房）。�
 
 缓解手段，按性价比排序：
 
-1. **每周保活**（已内置）。`.github/workflows/keepalive.yml` 每周日跑一次只读扫描，既能提前发现失效，也能让会话保持活跃、不被服务端当僵尸清理。
+1. **每周保活**（旧版方案，已停用定时）。`.github/workflows/keepalive.yml` 依赖旧 secrets `CMCC_ACCOUNTS_JSON` 等，当前三项月度流程不使用它；2026-12-28 已移除 schedule，仅保留手动触发。
 2. **固定出口 IP**。上 self-hosted runner（家里的小主机 / NAS / 树莓派都行），IP 稳定，有效期能接近理论值，瑞数风控也宽松很多。
 3. **失败即告警**。失效时任务以非 0 退出，GitHub 发失败邮件，配了 Webhook 还会推一条，不用你天天惦记。
 
@@ -204,7 +204,7 @@ cmcc-auto-claim/
 ├── docs/capture-cookie.md        # 凭证怎么抓
 └── .github/workflows/
     ├── monthly-claim.yml         # 每月 1/2/3 日
-    └── keepalive.yml             # 每周只读体检
+    └── keepalive.yml             # 旧版只读体检（已停用定时，手动触发）
 ```
 
 ## 五、多账号
