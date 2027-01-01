@@ -391,8 +391,9 @@ def drive_login(script):
             print("[shot] err", e, flush=True)
         RUN_RESULT["code"] = 2
     else:
-        # 确认领取：优先 JS 点击弹窗里的「确认领取」按钮，
-        # 1 月弹窗按钮位置与 12 月标定坐标不同，坐标点击会点空。
+        # 确认领取：1 月弹窗按钮位置与 12 月标定不同（旧坐标 540,1577 会点空）。
+        # 顺序：新坐标 ADB 点击 -> JS 点击 -> 旧坐标兜底；每次点击后检查弹窗是否关闭，
+        # 并抓取页面尾部 toast（成功/失败提示），失败立即退出不空转。
         confirm_js = (
             "(function(){var es=document.querySelectorAll('button,div,a,span');"
             "for(var i=0;i<es.length;i++){var e=es[i];"
@@ -400,12 +401,11 @@ def drive_login(script):
             "return 'not-found'})()"
         )
 
-        def popup_open():
+        def page_tail():
             try:
-                t = str(js_eval(script, "document.body.innerText"))
+                return str(js_eval(script, "document.body.innerText"))
             except Exception:
-                t = ""
-            return "安全验证" in t
+                return ""
 
         claimed = False
         for attempt in range(2):
@@ -414,19 +414,25 @@ def drive_login(script):
             time.sleep(1)
             subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
             time.sleep(1)
-            for xy, tag in (((0, 0), "js"), ((540, 1501), "new-coord"), (VERIFY_CONFIRM_TAP, "old-coord")):
+            for xy, tag in (((540, 1501), "new-coord"), ((0, 0), "js"), (VERIFY_CONFIRM_TAP, "old-coord")):
                 if tag == "js":
                     print(f"[claim2] js 确认领取 attempt {attempt}", js(script, confirm_js), flush=True)
                 else:
                     adb_tap(xy, f"确认领取-{tag}-attempt{attempt}")
-                time.sleep(5)
-                if not popup_open():
-                    print("[claim2] 验证弹窗已关闭，领取成功", flush=True)
+                time.sleep(4)
+                txt = page_tail()
+                print(f"[claim2] after {tag} attempt {attempt}: tail={txt[-160:]}".replace("\n", " "), flush=True)
+                if "安全验证" not in txt:
+                    print("[claim2] 验证弹窗已关闭", flush=True)
                     claimed = True
                     break
-            if claimed:
+                if "失败" in txt[-160:]:
+                    print("[claim2] 页面提示领取失败，停止重试", flush=True)
+                    RUN_RESULT["code"] = 2
+                    break
+            if claimed or RUN_RESULT.get("code") == 2:
                 break
-        if not claimed:
+        if not claimed and RUN_RESULT.get("code") != 2:
             print("[claim2] 确认领取后验证弹窗仍未关闭", flush=True)
             RUN_RESULT["code"] = 2
     time.sleep(10)
