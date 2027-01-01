@@ -422,11 +422,16 @@ def drive_login(script):
                 time.sleep(4)
                 txt = page_tail()
                 print(f"[claim2] after {tag} attempt {attempt}: tail={txt[-160:]}".replace("\n", " "), flush=True)
+                tail = txt[-160:]
                 if "安全验证" not in txt:
-                    print("[claim2] 验证弹窗已关闭", flush=True)
-                    claimed = True
+                    if any(k in tail for k in ("太火爆", "稍后再试", "失败", "错误", "频繁")):
+                        print("[claim2] 服务端拒绝领取（见上方 toast），停止重试", flush=True)
+                        RUN_RESULT["code"] = 2
+                    else:
+                        print("[claim2] 验证弹窗已关闭", flush=True)
+                        claimed = True
                     break
-                if "失败" in txt[-160:]:
+                if any(k in tail for k in ("太火爆", "稍后再试", "失败", "错误", "频繁")):
                     print("[claim2] 页面提示领取失败，停止重试", flush=True)
                     RUN_RESULT["code"] = 2
                     break
