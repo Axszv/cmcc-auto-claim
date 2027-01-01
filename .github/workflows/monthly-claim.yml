@@ -414,8 +414,30 @@ jobs:
           RELAY_TOKEN: ${{ inputs.relay_token || secrets.RELAY_TOKEN }}
           SMS_TIMEOUT: "150"
         run: |
-          set -euxo pipefail
-          python tools/coupon_api.py redeem 2>&1 | tee diagnostics-coupon.log
+          set -uo pipefail
+          # 演练模式只跑一次
+          if [ "${DRY_RUN}" = "true" ] || [ "${DRY_RUN}" = "1" ]; then
+            set -e
+            python tools/coupon_api.py redeem 2>&1 | tee diagnostics-coupon.log
+            exit "${PIPESTATUS[0]}"
+          fi
+          # 2GB 券在网龄领取后可能要几分钟~十几分钟才到账，轮询兑换
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            set -e
+            python tools/coupon_api.py redeem 2>&1 | tee diagnostics-coupon.log
+            RC=${PIPESTATUS[0]}
+            set +e
+            if [ "$RC" != "0" ]; then
+              exit "$RC"
+            fi
+            if ! grep -q "no target coupon" diagnostics-coupon.log; then
+              exit 0
+            fi
+            echo "[redeem] 2GB coupon not arrived yet (attempt $i/10), wait 90s"
+            sleep 90
+          done
+          echo "::warning::等待 15 分钟后 2GB 券仍未到账，本次跳过；下次运行会继续兑换"
+          exit 0
 
       - name: Upload diagnostics
         if: always()
