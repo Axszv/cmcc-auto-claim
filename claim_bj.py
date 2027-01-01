@@ -133,6 +133,8 @@ def main() -> int:
                         help="探测模式：走到二次验证页点发码，记录 sendDXSMS 状态后停止，绝不领取")
     parser.add_argument("--mobile", action="store_true",
                         help="移动端模拟：手机 UA / 390x844 / 触摸")
+    parser.add_argument("--cdp", default="",
+                        help="连接到已启动浏览器的 CDP 地址（如 http://127.0.0.1:9222）")
     args = parser.parse_args()
 
     if not args.phone:
@@ -201,19 +203,28 @@ def main() -> int:
                 "device_scale_factor": 2,
             })
         with sync_playwright() as p:
-            context = p.chromium.launch_persistent_context(**launch_kwargs)
-            page = context.pages[0] if context.pages else context.new_page()
-            # 注意：不能用 page.route()——会启用 CDP Fetch 域被瑞数抓到白屏。
-            # 12-14 成功正是因为没在体验官页用 route（README 第7条）。
-            result = run_on(context, page)
-            context.close()
+            if args.cdp:
+                # 连接手动启动的 Edge（--remote-debugging-port=9222），
+                # 浏览器启动参数干净，没有 Playwright launch 的自动化标记。
+                browser = p.chromium.connect_over_cdp(args.cdp)
+                context = browser.contexts[0]
+                page = context.pages[0] if context.pages else context.new_page()
+                result = run_on(context, page)
+                browser.close()
+            else:
+                context = p.chromium.launch_persistent_context(**launch_kwargs)
+                page = context.pages[0] if context.pages else context.new_page()
+                # 注意：不能用 page.route()——会启用 CDP Fetch 域被瑞数抓到白屏。
+                # 12-14 成功正是因为没在体验官页用 route（README 第7条）。
+                result = run_on(context, page)
+                context.close()
     elif args.engine == "camoufox":
         from camoufox.sync_api import Camoufox
 
         cam_kwargs: dict = {
             "headless": args.headless,
             "locale": "zh-CN",
-            "os": "linux",
+            "os": "windows" if sys.platform.startswith("win") else "linux",
             "humanize": True,
         }
         if args.exe:
@@ -246,6 +257,8 @@ def main() -> int:
     print("\n" + "=" * 50)
     if result.ok:
         print("结果： ✅ 成功")
+    elif result.stage == "activity_ended":
+        print("结果： ⏭️ 活动已结束/下线/改版，跳过（非失败）")
     elif result.stage == "already_claimed":
         # 本月已领是正常状态，不是流程失败：整条链路已跑到结果弹窗。
         print("结果： ⏭️ 本月已领取，跳过（流程本身正常）")
@@ -264,6 +277,8 @@ def main() -> int:
         return 0
     if result.stage == "already_claimed":
         return 3
+    if result.stage == "activity_ended":
+        return 0
     return 2
 
 

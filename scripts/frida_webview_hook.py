@@ -21,6 +21,7 @@ VERIFY_GET_CODE_TAP = (719, 1372)    # 安全验证弹窗「获取验证码」
 VERIFY_INPUT_TAP = (389, 1372)       # 安全验证弹窗验证码输入框
 VERIFY_CONFIRM_TAP = (540, 1577)     # 安全验证弹窗「确认领取」（需先收键盘）
 MODE = os.environ.get("MODE", "claim_redeem")
+RUN_RESULT = {"code": 0}
 MANUAL_CODES = [c.strip() for c in os.environ.get("SMS_CODES", "").split(",") if c.strip()]
 _manual_idx = 0
 
@@ -281,6 +282,13 @@ def drive_login(script):
         time.sleep(3)
     if not code:
         print("[login] NO CODE", flush=True)
+        try:
+            pathlib.Path("diagnostics/h5-login-nocode.png").write_bytes(
+                subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+            print("[shot] saved diagnostics/h5-login-nocode.png", flush=True)
+        except Exception as e:
+            print("[shot] err", e, flush=True)
+        RUN_RESULT["code"] = 2
         return
 
     submit = (
@@ -321,6 +329,33 @@ def drive_login(script):
         print("[shot] saved diagnostics/h5-loggedin.png", flush=True)
     except Exception as e:
         print("[shot] err", e, flush=True)
+
+    # 关闭活动页弹窗（如 AI 会员推荐弹窗），否则会挡住 2GB 券的「立即领取」
+    close_js = (
+        "(function(){var es=document.querySelectorAll('img,div,span,i');"
+        "for(var i=0;i<es.length;i++){var e=es[i];"
+        "var c=(e.className&&String(e.className))||'';var s=(e.getAttribute&&e.getAttribute('src'))||'';"
+        "if((/close|gb|cha|guanbi/i.test(c)||/close/i.test(s))&&e.offsetParent!==null){e.click();return 'closed '+e.tagName+':'+c+':'+s;}}"
+        "return 'no-close'})()"
+    )
+    print("[popup] js close", js(script, close_js), flush=True)
+    time.sleep(1)
+    adb_tap((1015, 1286), "popup-close-x")
+    time.sleep(2)
+    try:
+        _p.Path("diagnostics/h5-popup-closed.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+        print("[shot] saved diagnostics/h5-popup-closed.png", flush=True)
+    except Exception as e:
+        print("[shot] err", e, flush=True)
+
+    txt0 = str(js_eval(script, "document.body.innerText") or "")
+    print("[claim] page has_2gb=", "2GB" in txt0, "claimed_mark=", "本月已领取" in txt0,
+          "text=", txt0[:200].replace("\n", " "), flush=True)
+    if "本月已领取" in txt0:
+        print("[claim] already claimed this month, skip", flush=True)
+        RUN_RESULT["code"] = 3
+        return
+
     print("[claim] html片段", js_eval(script, "(function(){var h=document.body.innerHTML;var i=h.indexOf('立即领取');return i+'|'+(i>=0?h.slice(i-300,i+300):'none')})()"), flush=True)
     print("[claim] adb tap 立即领取", CLAIM_TAP, flush=True)
     subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(CLAIM_TAP[0]), str(CLAIM_TAP[1])], timeout=20, check=False)
@@ -349,6 +384,12 @@ def drive_login(script):
         time.sleep(3)
     if not code2:
         print("[claim2] NO CODE", flush=True)
+        try:
+            pathlib.Path("diagnostics/h5-claim-nocode.png").write_bytes(subprocess.check_output(["adb", "-s", "127.0.0.1:5555", "exec-out", "screencap", "-p"], timeout=20))
+            print("[shot] saved diagnostics/h5-claim-nocode.png", flush=True)
+        except Exception as e:
+            print("[shot] err", e, flush=True)
+        RUN_RESULT["code"] = 2
     else:
         # 确认领取后检查页面是否出现「恭喜获得」；没成功则重新填码+确认（最多 2 次）
         for attempt in range(2):
@@ -436,6 +477,7 @@ def main():
         session.detach()
     except Exception:
         pass
+    sys.exit(RUN_RESULT.get("code", 0))
 
 
 if __name__ == "__main__":

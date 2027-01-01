@@ -540,12 +540,29 @@ def run(page, phone: str, out_dir: Path,
     print("[2/3] 登录", flush=True)
     has_login_form = page.locator(SEL_PHONE).count() > 0
     has_prize = page.locator(SEL_PRIZE_ITEM).count() > 0
-    # 必须在活动主页且真的看到产品卡片才算已登录。
-    # 登录页 URL 的 backUrl 里也含 "tyFreeProPage"，只看 URL 会误判。
+    if not has_login_form and not has_prize:
+        # 活动页既没有登录表单也没有产品卡片：活动可能已结束/下线/改版
+        snippet = ""
+        try:
+            snippet = page.inner_text("body")[:300].replace("\n", " ")
+        except Exception:
+            pass
+        _shot(page, out_dir, "fail_no_form_no_prize", result)
+        result.stage = "activity_ended"
+        result.message = f"活动页无登录表单且无产品卡片 url={page.url[:120]} body={snippet}"
+        result.log("活动页无登录表单且无产品卡片（活动可能已结束/改版）")
+        return result
     on_activity = has_prize and not has_login_form
     if not on_activity:
-        if not _login(page, phone, result, out_dir, captcha_solver, sms_provider):
-            _shot(page, out_dir, "fail_login", result)
+        try:
+            if not _login(page, phone, result, out_dir, captcha_solver, sms_provider):
+                _shot(page, out_dir, "fail_login", result)
+                return result
+        except Exception as exc:  # noqa: BLE001
+            _shot(page, out_dir, "fail_login_exc", result)
+            result.stage = "login"
+            result.message = f"登录流程异常: {str(exc)[:160]} url={page.url[:120]}"
+            result.log("登录流程异常")
             return result
     else:
         result.log("已有登录态，跳过登录")
