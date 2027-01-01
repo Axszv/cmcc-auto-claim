@@ -437,8 +437,36 @@ def drive_login(script):
                     break
             if claimed or RUN_RESULT.get("code") == 2:
                 break
-        if not claimed and RUN_RESULT.get("code") != 2:
-            print("[claim2] 确认领取后验证弹窗仍未关闭", flush=True)
+    if not claimed and RUN_RESULT.get("code") != 2:
+        print("[claim2] 确认领取后验证弹窗仍未关闭", flush=True)
+        RUN_RESULT["code"] = 2
+
+    # 领取成功后进卡券中心确认 2GB 券真的入账了，避免兑换 job 拿着空列表空等
+    if MODE == "claim" and RUN_RESULT.get("code", 0) == 0:
+        view_js = (
+            "(function(){var es=document.querySelectorAll('button,div,a,span');"
+            "for(var i=0;i<es.length;i++){var e=es[i];"
+            "if(e.textContent&&e.textContent.trim()==='去查看'&&e.offsetParent!==null){e.click();return 'clicked';}}"
+            "return 'not-found'})()"
+        )
+        print("[verify] js 去查看", js(script, view_js), flush=True)
+        time.sleep(2)
+        adb_tap(CLAIM_SUCCESS_VIEW_TAP, "claim-success-view")
+        found = False
+        end = time.time() + 360
+        while time.time() < end:
+            txt = str(js_eval(script, "document.body.innerText") or "")
+            if ("2GB" in txt) or ("流量兑换券" in txt) or ("可使用(" in txt and "{{totalNum" not in txt):
+                print("[verify] 卡券中心已出现 2GB 券，领取确认成功", flush=True)
+                found = True
+                break
+            print("[verify] waiting coupon list...", str(txt)[-120:].replace("\n", " "), flush=True)
+            time.sleep(15)
+        if found:
+            screenshot("verify-coupon-center.png")
+            dump_page_text(script, "verify-coupon-center")
+        else:
+            print("[verify] 6 分钟内卡券中心未出现 2GB 券，按领取失败处理", flush=True)
             RUN_RESULT["code"] = 2
     time.sleep(10)
     dump_page_text(script, "final")

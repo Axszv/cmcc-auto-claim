@@ -189,7 +189,7 @@ jobs:
           npx frida-compile scripts/hook_webview.js -o scripts/hook_webview.bundle.js
           npx frida-compile scripts/bridge_hook.js -o scripts/bridge_hook.bundle.js
           set +e
-          timeout --kill-after=5s 420s python scripts/frida_webview_hook.py "$PID" 2>&1 | tee diagnostics/frida-webview-hook.log
+          timeout --kill-after=5s 900s python scripts/frida_webview_hook.py "$PID" 2>&1 | tee diagnostics/frida-webview-hook.log
           RC=${PIPESTATUS[0]}
           set -e
           echo "netage exit code: $RC"
@@ -421,8 +421,9 @@ jobs:
             python tools/coupon_api.py redeem 2>&1 | tee diagnostics-coupon.log
             exit "${PIPESTATUS[0]}"
           fi
-          # 2GB 券在网龄领取后可能要几分钟~十几分钟才到账，轮询兑换
-          for i in 1 2 3 4 5 6 7 8 9 10; do
+          # 2GB 券到账通常在领取确认后几分钟内；netage job 已确认券入账才会走到这里，
+          # 这里最多再兜底等 7.5 分钟
+          for i in 1 2 3 4 5; do
             set -e
             python tools/coupon_api.py redeem 2>&1 | tee diagnostics-coupon.log
             RC=${PIPESTATUS[0]}
@@ -433,10 +434,10 @@ jobs:
             if ! grep -q "no target coupon" diagnostics-coupon.log; then
               exit 0
             fi
-            echo "[redeem] 2GB coupon not arrived yet (attempt $i/10), wait 90s"
+            echo "[redeem] 2GB coupon not arrived yet (attempt $i/5), wait 90s"
             sleep 90
           done
-          echo "::warning::等待 15 分钟后 2GB 券仍未到账，本次跳过；下次运行会继续兑换"
+          echo "::warning::兜底等待 7.5 分钟后 2GB 券仍未到账，本次跳过；下次运行会继续兑换"
           exit 0
 
       - name: Upload diagnostics
