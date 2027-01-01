@@ -391,25 +391,44 @@ def drive_login(script):
             print("[shot] err", e, flush=True)
         RUN_RESULT["code"] = 2
     else:
-        # 确认领取后检查页面是否出现「恭喜获得」；没成功则重新填码+确认（最多 2 次）
+        # 确认领取：优先 JS 点击弹窗里的「确认领取」按钮，
+        # 1 月弹窗按钮位置与 12 月标定坐标不同，坐标点击会点空。
+        confirm_js = (
+            "(function(){var es=document.querySelectorAll('button,div,a,span');"
+            "for(var i=0;i<es.length;i++){var e=es[i];"
+            "if(e.textContent&&e.textContent.trim()==='确认领取'&&e.offsetParent!==null){e.click();return 'clicked';}}"
+            "return 'not-found'})()"
+        )
+
+        def popup_open():
+            try:
+                t = str(js_eval(script, "document.body.innerText"))
+            except Exception:
+                t = ""
+            return "安全验证" in t
+
+        claimed = False
         for attempt in range(2):
             subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_INPUT_TAP[0]), str(VERIFY_INPUT_TAP[1])], timeout=20, check=False)
             subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "text", code2], timeout=20, check=False)
             time.sleep(1)
             subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "keyevent", "4"], timeout=20, check=False)
             time.sleep(1)
-            subprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", str(VERIFY_CONFIRM_TAP[0]), str(VERIFY_CONFIRM_TAP[1])], timeout=20, check=False)
-            print(f"[claim2] tapped 确认领取 attempt {attempt}", flush=True)
-            time.sleep(10)
-            try:
-                txt = str(js_eval(script, "document.body.innerText"))
-            except Exception:
-                txt = ""
-            print(f"[claim2] after confirm: {txt[:200]}", flush=True)
-            compact = re.sub(r"\s+", "", txt)
-            if "恭喜" in txt or "2GB" in compact:
-                print("[claim2] claim success detected", flush=True)
+            for xy, tag in (((0, 0), "js"), ((540, 1501), "new-coord"), (VERIFY_CONFIRM_TAP, "old-coord")):
+                if tag == "js":
+                    print(f"[claim2] js 确认领取 attempt {attempt}", js(script, confirm_js), flush=True)
+                else:
+                    adb_tap(xy, f"确认领取-{tag}-attempt{attempt}")
+                time.sleep(5)
+                if not popup_open():
+                    print("[claim2] 验证弹窗已关闭，领取成功", flush=True)
+                    claimed = True
+                    break
+            if claimed:
                 break
+        if not claimed:
+            print("[claim2] 确认领取后验证弹窗仍未关闭", flush=True)
+            RUN_RESULT["code"] = 2
     time.sleep(10)
     dump_page_text(script, "final")
     try:
