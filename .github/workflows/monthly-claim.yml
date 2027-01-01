@@ -98,7 +98,19 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          docker pull redroid/redroid:12.0.0_64only-latest
+          pull_ok=0
+          for i in 1 2 3 4 5; do
+            if docker pull redroid/redroid:12.0.0_64only-latest; then
+              pull_ok=1
+              break
+            fi
+            echo "::warning::docker pull failed (attempt $i/5), retry in 15s"
+            sleep 15
+          done
+          if [ "$pull_ok" != "1" ]; then
+            echo "::error::docker pull redroid failed after 5 attempts"
+            exit 1
+          fi
           docker run -d --name redroid --privileged \
             -p 5555:5555 \
             redroid/redroid:12.0.0_64only-latest \
